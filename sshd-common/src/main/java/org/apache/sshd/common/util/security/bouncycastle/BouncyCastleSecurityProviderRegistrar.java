@@ -123,9 +123,11 @@ public class BouncyCastleSecurityProviderRegistrar extends AbstractSecurityProvi
                         return Boolean.FALSE;
                     }
                     if (KeyFactory.class.isAssignableFrom(entityType)) {
-                        KeyFactory.getInstance(name, provider);
+                        KeyFactory.getInstance(jceName, provider);
                     } else if (KeyPairGenerator.class.isAssignableFrom(entityType)) {
-                        KeyPairGenerator.getInstance(name, provider);
+                        KeyPairGenerator.getInstance(jceName, provider);
+                    } else if (Signature.class.isAssignableFrom(entityType)) {
+                        Signature.getInstance(jceName, provider);
                     } else {
                         return Boolean.FALSE;
                     }
