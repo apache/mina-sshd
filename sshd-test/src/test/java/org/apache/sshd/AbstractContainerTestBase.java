@@ -26,6 +26,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers(disabledWithoutDocker = true)
 public abstract class AbstractContainerTestBase extends BaseTestSupport {
 
+    /**
+     * The OQS-OpenSSH test image built from {@code docker/oqs-openssh}. Update the digest when the image is rebuilt.
+     */
+    protected static final String OQS_OPENSSH_IMAGE
+            = "ghcr.io/apache/mina-sshd-oqs-openssh:dev@sha256:b422cf129003bba8bd712812bb303ad1440fb34de64a219148db581660d8d243";
+
     // Running multiple executions of failsafe with testcontainers appears to run into a problem with
     // containers from previous runs being cleaned up asynchronously while the next execution starts.
     // The next execution then may try to use a parent image that just got removed by the cleanup of the
@@ -39,6 +45,7 @@ public abstract class AbstractContainerTestBase extends BaseTestSupport {
     // (SHA256) does not exist: not found
     //
     // Try to prevent that by deliberately including a layer that contains a random value.
+
     private static final String DISCRIMINATOR = "tmp" + Instant.now().toEpochMilli();
 
     protected AbstractContainerTestBase() {

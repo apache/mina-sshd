@@ -53,10 +53,6 @@ class OqsOpenSshInteropTest extends AbstractContainerTestBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(OqsOpenSshInteropTest.class);
 
-    // Use the SHA of the multi-arch image
-    private static final String OQS_OPENSSH_IMAGE
-            = "ghcr.io/apache/mina-sshd-oqs-openssh:dev@sha256:b422cf129003bba8bd712812bb303ad1440fb34de64a219148db581660d8d243";
-
     @Test
     void hybridConnectivity() throws Exception {
         // Control to verify the container works
