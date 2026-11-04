@@ -26,7 +26,16 @@ import java.nio.channels.Channel;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.SeekableByteChannel;
-import java.nio.file.*;
+import java.nio.file.CopyOption;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystem;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.NotDirectoryException;
+import java.nio.file.OpenOption;
+import java.nio.file.Path;
+import java.nio.file.SecureDirectoryStream;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.FileAttribute;
@@ -38,7 +47,6 @@ import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalLookupService;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.security.Principal;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
@@ -210,11 +218,7 @@ public interface SftpFileSystemAccessor {
             attrs = IoUtils.EMPTY_FILE_ATTRIBUTES;
         }
 
-        // Don't use Set contains as this can fail with TreeSet
-        if (!Arrays.asList(options.toArray(new OpenOption[0])).contains(LinkOption.NOFOLLOW_LINKS)) {
-            return FileChannel.open(file, options, attrs);
-        }
-        return seekableByteChannelNoLinkFollow(file, options, attrs);
+        return FileChannel.open(file, options, attrs);
     }
 
     /**
@@ -320,10 +324,14 @@ public interface SftpFileSystemAccessor {
     default DirectoryStream<Path> openDirectory(
             SftpSubsystemProxy subsystem, DirectoryHandle dirHandle, Path dir, String handle, LinkOption... linkOptions)
             throws IOException {
-        if (IoUtils.followLinks(linkOptions)) {
+        if (IoUtils.followLinks(linkOptions) || GenericUtils.isEmpty(dir.getParent())) {
             return Files.newDirectoryStream(dir);
         }
-        return secureResolveDirectoryStream(dir);
+        // Don't follow links means fail if the last component is a symbolic link.
+        if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+            throw new NotDirectoryException(dir.toString());
+        }
+        return Files.newDirectoryStream(dir);
     }
 
     /**
@@ -527,27 +535,13 @@ public interface SftpFileSystemAccessor {
     default void copyFile(
             SftpSubsystemProxy subsystem, Path src, Path dst, Collection<CopyOption> opts)
             throws IOException {
-
-        if (noFollow(opts)) {
-            try (SeekableByteChannel srcFile
-                    = seekableByteChannelNoLinkFollow(src, Collections.singleton(StandardOpenOption.READ))) {
-                if (!(srcFile instanceof FileChannel)) {
-                    throw new UnsupportedOperationException("Host file system must return a file channel");
-                }
-
-                try (SeekableByteChannel dstFile = seekableByteChannelNoLinkFollow(src, new HashSet<>(Arrays
-                        .asList(StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.CREATE)))) {
-                    ((FileChannel) srcFile).transferTo(0, srcFile.size(), dstFile);
-                }
-            }
-            return;
-        }
         Files.copy(src, dst,
                 GenericUtils.isEmpty(opts)
                         ? IoUtils.EMPTY_COPY_OPTIONS
                         : opts.toArray(new CopyOption[opts.size()]));
     }
 
+    @Deprecated
     static SeekableByteChannel seekableByteChannelNoLinkFollow(
             Path src, Set<? extends OpenOption> opts, FileAttribute<?>... fileAttributes)
             throws IOException {
@@ -569,6 +563,8 @@ public interface SftpFileSystemAccessor {
         }
     }
 
+    // Only works on Linux, and making NOFOLLOW_LINKS apply to _all_ path components doesn't make much sense.
+    @Deprecated
     static SecureDirectoryStream<Path> secureResolveDirectoryStream(Path toResolve) throws IOException {
         toResolve = IoUtils.removeCdUpAboveRoot(toResolve);
         DirectoryStream<Path> ds = Files.newDirectoryStream(toResolve.getRoot());
@@ -585,6 +581,7 @@ public interface SftpFileSystemAccessor {
         return secure(ds);
     }
 
+    @Deprecated
     static SecureDirectoryStream<Path> secure(DirectoryStream<Path> ds) {
         if (ds instanceof SecureDirectoryStream) {
             return (SecureDirectoryStream<Path>) ds;
