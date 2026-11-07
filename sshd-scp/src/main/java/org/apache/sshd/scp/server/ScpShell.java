@@ -106,6 +106,7 @@ public class ScpShell extends AbstractFileSystemCommand implements ServerChannel
     protected final Map<String, Object> variables = new HashMap<>();
     protected final Charset nameEncodingCharset;
     protected final Charset envVarsEnodingCharset;
+    protected final int maxCommandLength;
 
     protected final ScpFileOpener opener;
     protected final ScpTransferEventListener listener;
@@ -124,6 +125,7 @@ public class ScpShell extends AbstractFileSystemCommand implements ServerChannel
 
         nameEncodingCharset = ScpModuleProperties.SHELL_NAME_ENCODING_CHARSET.getRequired(channelSession);
         envVarsEnodingCharset = ScpModuleProperties.SHELL_ENVVARS_ENCODING_CHARSET.getRequired(channelSession);
+        maxCommandLength = ScpModuleProperties.SHELL_MAX_COMMAND_LENGTH.getRequired(channelSession);
 
         if (sendSize < ScpHelper.MIN_SEND_BUFFER_SIZE) {
             throw new IllegalArgumentException("<ScpShell> send buffer size "
@@ -234,8 +236,7 @@ public class ScpShell extends AbstractFileSystemCommand implements ServerChannel
                         if (debugEnabled) {
                             log.debug("run({}) Command loop terminated after {} commands", channel, executedCommands);
                         }
-
-                        return;
+                        break;
                     }
 
                     if (!handleCommandLine(command)) {
@@ -243,8 +244,9 @@ public class ScpShell extends AbstractFileSystemCommand implements ServerChannel
                             log.debug("run({}) Command loop terminated by cmd={} after {} commands",
                                     channel, command, executedCommands);
                         }
-                        return;
+                        break;
                     }
+                    command = null;
                 }
             }
         } catch (InterruptedIOException e) {
@@ -264,9 +266,9 @@ public class ScpShell extends AbstractFileSystemCommand implements ServerChannel
             } finally {
                 onExit(-1, message);
             }
-        } finally {
-            onExit(0);
+            return;
         }
+        onExit(0);
     }
 
     protected String readLine(Reader reader) throws IOException {
@@ -275,6 +277,9 @@ public class ScpShell extends AbstractFileSystemCommand implements ServerChannel
             int c = reader.read();
             if ((c < 0) || c == '\n') {
                 break;
+            }
+            if (sb.length() >= maxCommandLength) {
+                throw new IOException("Command line too long; max allowed = " + maxCommandLength + " characters");
             }
             sb.append((char) c);
         }
