@@ -84,7 +84,10 @@
 
             <!-- Checks for imports                              -->
             <!-- See http://checkstyle.sf.net/config_imports.html -->
-        <!--
+         <module name="IllegalImport">
+           <property name="illegalClasses" value="org.bouncycastle.util.Arrays"/>
+         </module>
+       <!--
         <module name="AvoidStarImport" />
         <module name="AvoidStaticImport" />
         <module name="IllegalImport" />
