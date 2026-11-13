@@ -761,11 +761,6 @@
                             <artifactId>plexus-archiver</artifactId>
                             <version>${plexus.archiver.version}</version>
                         </dependency>
-                        <dependency>
-                            <groupId>commons-io</groupId>
-                            <artifactId>commons-io</artifactId>
-                            <version>2.21.0</version>
-                        </dependency>
                     </dependencies>
                 </plugin>
                 <plugin>
