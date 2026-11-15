@@ -63,6 +63,7 @@ Merges 2.20.1 into the 3.0.0 stream, bringing in two bug fixes; one a regression
 ## Bug Fixes
 
 * [GH-937](https://github.com/apache/mina-sshd/issues/937) Remove a channel's `KexListener` when the channel closes
+* [GH-952](https://github.com/apache/mina-sshd/issues/952) Fix `IdentFilter`: release the queue after having forwarded queued messages
 
 ## Major Code Re-factoring
 

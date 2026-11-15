@@ -50,11 +50,11 @@ import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.ProviderMismatchException;
-import java.nio.file.SecureDirectoryStream;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.FileAttributeView;
 import java.nio.file.spi.FileSystemProvider;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -62,6 +62,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 
 import org.apache.sshd.common.util.io.IoUtils;
+import org.apache.sshd.common.util.io.functors.IOFunction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -72,7 +73,11 @@ import org.slf4j.LoggerFactory;
  * @author <a href="mailto:dev@mina.apache.org">Apache MINA SSHD Project</a>
  */
 public class RootedFileSystemProvider extends FileSystemProvider {
+
+    private static final int MAX_LINK_DEPTH = 20;
+
     protected final Logger log;
+
     private final Map<Path, RootedFileSystem> fileSystems = new HashMap<>();
 
     public RootedFileSystemProvider() {
@@ -100,7 +105,7 @@ public class RootedFileSystemProvider extends FileSystemProvider {
     }
 
     protected FileSystem newFileSystem(Object src, Path path, Map<String, ?> env) throws IOException {
-        Path root = ensureDirectory(path).toRealPath();
+        Path root = IoUtils.ensureDirectory(path, IoUtils.getLinkOptions(true)).toRealPath();
         RootedFileSystem rootedFs = null;
         synchronized (fileSystems) {
             if (!this.fileSystems.containsKey(root)) {
@@ -141,10 +146,6 @@ public class RootedFileSystemProvider extends FileSystemProvider {
         }
     }
 
-    private static Path ensureDirectory(Path path) {
-        return IoUtils.ensureDirectory(path, IoUtils.getLinkOptions(true));
-    }
-
     @Override
     public Path getPath(URI uri) {
         String str = uri.getSchemeSpecificPart();
@@ -164,84 +165,83 @@ public class RootedFileSystemProvider extends FileSystemProvider {
 
     @Override
     public InputStream newInputStream(Path path, OpenOption... options) throws IOException {
-        Path r = unroot(path);
-        FileSystemProvider p = provider(r);
-        try {
-            return p.newInputStream(r, options);
-        } catch (IOException ex) {
-            throw translateIoException(ex, path);
-        }
+        return open(path, Arrays.stream(options).allMatch(o -> LinkOption.NOFOLLOW_LINKS != o),
+                p -> provider(p).newInputStream(p, options));
     }
 
     @Override
     public OutputStream newOutputStream(Path path, OpenOption... options) throws IOException {
-        Path r = unroot(path);
-        FileSystemProvider p = provider(r);
-        try {
-            return p.newOutputStream(r, options);
-        } catch (IOException ex) {
-            throw translateIoException(ex, path);
-        }
+        return open(path, Arrays.stream(options).allMatch(o -> LinkOption.NOFOLLOW_LINKS != o),
+                p -> provider(p).newOutputStream(p, options));
     }
 
     @Override
     public FileChannel newFileChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs)
             throws IOException {
-        Path r = unroot(path);
-        FileSystemProvider p = provider(r);
-        try {
-            return p.newFileChannel(r, options, attrs);
-        } catch (IOException ex) {
-            throw translateIoException(ex, path);
-        }
+        return open(path, !options.contains(LinkOption.NOFOLLOW_LINKS), p -> provider(p).newFileChannel(p, options, attrs));
     }
 
     @Override
     public AsynchronousFileChannel newAsynchronousFileChannel(
             Path path, Set<? extends OpenOption> options, ExecutorService executor, FileAttribute<?>... attrs)
             throws IOException {
-        Path r = unroot(path);
-        FileSystemProvider p = provider(r);
-        try {
-            return p.newAsynchronousFileChannel(r, options, executor, attrs);
-        } catch (IOException ex) {
-            throw translateIoException(ex, path);
-        }
+        return open(path, !options.contains(LinkOption.NOFOLLOW_LINKS),
+                p -> provider(p).newAsynchronousFileChannel(p, options, executor, attrs));
     }
 
     @Override
     public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs)
             throws IOException {
-        Path r = unroot(path);
-        FileSystemProvider p = provider(r);
+        return open(path, !options.contains(LinkOption.NOFOLLOW_LINKS), p -> provider(p).newByteChannel(p, options, attrs));
+    }
+
+    private <T> T open(Path path, boolean followLinks, IOFunction<Path, T> opener) throws IOException {
         try {
-            return p.newByteChannel(r, options, attrs);
+            Path r = resolveLocalPath(Helpers.rooted(path), followLinks, false);
+            return opener.apply(r);
         } catch (IOException ex) {
             throw translateIoException(ex, path);
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(path.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
         }
     }
 
     @Override
     public DirectoryStream<Path> newDirectoryStream(Path dir, DirectoryStream.Filter<? super Path> filter) throws IOException {
-        Path r = unroot(dir);
+        Path r;
+        try {
+            r = unroot(dir);
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(dir.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
+        }
         FileSystemProvider p = provider(r);
         try {
-            return root(((RootedPath) dir).getFileSystem(), p.newDirectoryStream(r, filter));
+            RootedFileSystem rfs = ((RootedPath) dir).getFileSystem();
+            return root(rfs, p.newDirectoryStream(r, new RootedDirectoryStream.Filter(filter, rfs)));
         } catch (IOException ex) {
             throw translateIoException(ex, dir);
         }
     }
 
     protected DirectoryStream<Path> root(RootedFileSystem rfs, DirectoryStream<Path> ds) {
-        if (ds instanceof SecureDirectoryStream) {
-            return new RootedSecureDirectoryStream(rfs, (SecureDirectoryStream<Path>) ds);
-        }
         return new RootedDirectoryStream(rfs, ds);
     }
 
     @Override
     public void createDirectory(Path dir, FileAttribute<?>... attrs) throws IOException {
-        Path r = unroot(dir);
+        RootedPath d = Helpers.sanitizeTrailing(Helpers.rooted(dir).toAbsolutePath());
+        Path r;
+        try {
+            r = append(unroot(d.getParent()), d.getFileName());
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(d.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
+        }
         FileSystemProvider p = provider(r);
         try {
             p.createDirectory(r, attrs);
@@ -252,11 +252,32 @@ public class RootedFileSystemProvider extends FileSystemProvider {
 
     @Override
     public void createSymbolicLink(Path link, Path target, FileAttribute<?>... attrs) throws IOException {
-        // make sure symlink cannot break out of chroot jail. If it is unsafe, simply thrown an exception. This is
-        // to ensure that symlink semantics are maintained when it is safe, and creation fails when not.
-        RootedFileSystemUtils.validateSafeRelativeSymlink(target);
-        Path l = unroot(link);
-        Path t = target.isAbsolute() ? unroot(target) : l.getFileSystem().getPath(target.toString());
+        RootedPath lnk = Helpers.sanitizeTrailing(Helpers.rooted(link).toAbsolutePath());
+        RootedPath dest = Helpers.rooted(target);
+        if (lnk.getFileSystem() != dest.getFileSystem()) {
+            throw new ProviderMismatchException("Paths from different file systems");
+        }
+        Path l;
+        try {
+            l = append(unroot(lnk.getParent()), lnk.getFileName());
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(lnk.getParent().toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
+        }
+
+        Path t;
+        try {
+            if (dest.isAbsolute()) {
+                t = Helpers.unrootPossiblyNonexisting(dest);
+            } else {
+                t = Helpers.unrootRelative(lnk.getParent(), dest);
+            }
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(dest.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
+        }
 
         FileSystemProvider p = provider(l);
         try {
@@ -272,8 +293,28 @@ public class RootedFileSystemProvider extends FileSystemProvider {
 
     @Override
     public void createLink(Path link, Path existing) throws IOException {
-        Path l = unroot(link);
-        Path t = unroot(existing);
+        RootedPath lnk = Helpers.sanitizeTrailing(Helpers.rooted(link).toAbsolutePath());
+        RootedPath dest = Helpers.rooted(existing).toAbsolutePath();
+        if (lnk.getFileSystem() != dest.getFileSystem()) {
+            throw new ProviderMismatchException("Paths from different file systems");
+        }
+
+        Path l;
+        try {
+            l = append(unroot(lnk.getParent()), lnk.getFileName());
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(lnk.getParent().toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
+        }
+        Path t;
+        try {
+            t = unroot(existing, LinkOption.NOFOLLOW_LINKS);
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(existing.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
+        }
 
         try {
             provider(l).createLink(l, t);
@@ -287,7 +328,17 @@ public class RootedFileSystemProvider extends FileSystemProvider {
 
     @Override
     public void delete(Path path) throws IOException {
-        Path r = unroot(path);
+        Path r;
+        try {
+            r = unroot(path, LinkOption.NOFOLLOW_LINKS);
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(path.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
+        }
+        if (r.equals(((RootedPath) path).getFileSystem().getCanonicalRoot())) {
+            throw new AccessDeniedException(path.toString(), null, "deleting the root is not allowed");
+        }
         if (log.isTraceEnabled()) {
             log.trace("delete({}): {}", path, r);
         }
@@ -301,7 +352,16 @@ public class RootedFileSystemProvider extends FileSystemProvider {
 
     @Override
     public boolean deleteIfExists(Path path) throws IOException {
-        Path r = unroot(path);
+        Path r;
+        try {
+            r = unroot(path, LinkOption.NOFOLLOW_LINKS);
+        } catch (ChrootException | InvalidPathException e) {
+            // Ignore -- the file just doesn't exist for us, even if the path is invalid or it would be outside of root.
+            return false;
+        }
+        if (r.equals(((RootedPath) path).getFileSystem().getCanonicalRoot())) {
+            throw new AccessDeniedException(path.toString(), null, "deleting the root is not allowed");
+        }
         if (log.isTraceEnabled()) {
             log.trace("deleteIfExists({}): {}", path, r);
         }
@@ -315,24 +375,71 @@ public class RootedFileSystemProvider extends FileSystemProvider {
 
     @Override
     public Path readSymbolicLink(Path link) throws IOException {
-        Path r = unroot(link);
+        Path r;
+        try {
+            r = unroot(link, LinkOption.NOFOLLOW_LINKS);
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(link.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
+        }
+        Path t;
         FileSystemProvider p = provider(r);
         try {
-            Path t = p.readSymbolicLink(r);
+            t = p.readSymbolicLink(r);
+        } catch (IOException ex) {
+            throw translateIoException(ex, link);
+        }
+        try {
             Path target = root((RootedFileSystem) link.getFileSystem(), t);
             if (log.isTraceEnabled()) {
                 log.trace("readSymbolicLink({})[{}]: {}[{}]", link, r, target, t);
             }
             return target;
-        } catch (IOException ex) {
-            throw translateIoException(ex, link);
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
         }
     }
 
     @Override
     public void copy(Path source, Path target, CopyOption... options) throws IOException {
-        Path s = unroot(source);
-        Path t = unroot(target);
+        // If the source refers to a symbolic link, it depends on the options whether the link or its target is copied.
+        // If the target is a symbolic link, it is always overwritten if REPLACE_EXISTING is specified. (NOFOLLOW_LINKS
+        // has an effect only on the source.) You can't copy the root.
+        RootedPath src = Helpers.rooted(source);
+        RootedPath dest = Helpers.rooted(target);
+        if (src.getFileSystem() != dest.getFileSystem()) {
+            throw new ProviderMismatchException("Paths from different file systems");
+        }
+        if (src.getNameCount() == 0) {
+            throw new AccessDeniedException("Cannot copy the root directory");
+        }
+        if (dest.getNameCount() == 0) {
+            throw new AccessDeniedException("Target path is empty");
+        }
+        Path s;
+        Path t;
+        boolean noLinks = Arrays.stream(options).anyMatch(o -> LinkOption.NOFOLLOW_LINKS == o);
+        try {
+            if (noLinks) {
+                s = unroot(src, LinkOption.NOFOLLOW_LINKS);
+            } else {
+                s = unroot(src);
+            }
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(src.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
+        }
+        dest = dest.toAbsolutePath();
+        try {
+            t = append(unroot(dest.getParent()), dest.getFileName());
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(dest.getParent().toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
+        }
+
         if (log.isTraceEnabled()) {
             log.trace("copy({})[{}]: {}[{}]", source, s, target, t);
         }
@@ -346,8 +453,38 @@ public class RootedFileSystemProvider extends FileSystemProvider {
 
     @Override
     public void move(Path source, Path target, CopyOption... options) throws IOException {
-        Path s = unroot(source);
-        Path t = unroot(target);
+        // If source refers to a symbolic link the link itself is moved. If the target is a symbolic link, the link is
+        // replaced if REPLACE_EXISTING is specified. You can't move the root itself.
+        RootedPath src = Helpers.rooted(source);
+        RootedPath dest = Helpers.rooted(target);
+        if (src.getFileSystem() != dest.getFileSystem()) {
+            throw new ProviderMismatchException("Paths from different file systems");
+        }
+        if (src.getNameCount() == 0) {
+            throw new AccessDeniedException("Cannot move the root directory");
+        }
+        if (dest.getNameCount() == 0) {
+            throw new AccessDeniedException("Target path is empty");
+        }
+        src = src.toAbsolutePath();
+        dest = dest.toAbsolutePath();
+        Path s;
+        Path t;
+        try {
+            s = append(unroot(src.getParent()), src.getFileName());
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(src.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
+        }
+        try {
+            t = append(unroot(dest.getParent()), dest.getFileName());
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(dest.getParent().toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
+        }
+
         if (log.isTraceEnabled()) {
             log.trace("move({})[{}]: {}[{}]", source, s, target, t);
         }
@@ -359,37 +496,70 @@ public class RootedFileSystemProvider extends FileSystemProvider {
         }
     }
 
+    private Path append(Path baseParent, RootedPath filename) {
+        // Cannot use baseParent.resolve(): if the base file system is a Windows filesystem and the filename would be a
+        // valid absolute or directory-relative or drive-relative Windows path, we might end up with a path anywhere.
+        // Also, we might run into troubles if filename contained the separator used in the base filesystem.
+        RootedFileSystem rootFs = filename.getFileSystem();
+        String rootSep = rootFs.getSeparator();
+        String baseSep = baseParent.getFileSystem().getSeparator();
+        String fn = filename.toString();
+        if (!rootSep.equals(baseSep)) {
+            Helpers.checkNames(baseSep, fn);
+        }
+        try {
+            if (baseParent.equals(rootFs.getCanonicalRoot())) {
+                if (".".equals(fn)) {
+                    return baseParent;
+                } else if ("..".equals(fn)) {
+                    throw new ChrootException(fn);
+                }
+            }
+            return baseParent.getFileSystem().getPath(baseParent.toString(), fn);
+        } catch (InvalidPathException e) {
+            throw new InvalidPathException(fn, "Not a valid base component");
+        } catch (IOException e) {
+            log.error("append({}, {}): cannot get root for {}", baseParent, fn, rootFs, e);
+            throw new IllegalStateException("Cannot get root");
+        }
+    }
+
     @Override
     public boolean isSameFile(Path path, Path path2) throws IOException {
-        Path r = unroot(path);
-        Path r2 = unroot(path2);
-        FileSystemProvider p = provider(r);
         try {
-            return p.isSameFile(r, r2);
+            return Files.isSameFile(unroot(path), unroot(path2));
         } catch (IOException ex) {
             throw translateIoException(ex, path);
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(path.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
         }
     }
 
     @Override
     public boolean isHidden(Path path) throws IOException {
-        Path r = unroot(path);
-        FileSystemProvider p = provider(r);
         try {
-            return p.isHidden(r);
+            return Files.isHidden(unroot(path));
         } catch (IOException ex) {
             throw translateIoException(ex, path);
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(path.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
         }
     }
 
     @Override
     public FileStore getFileStore(Path path) throws IOException {
-        RootedFileSystem fileSystem = getFileSystem(path);
-        Path root = fileSystem.getRoot();
         try {
-            return Files.getFileStore(root);
+            return Files.getFileStore(unroot(path));
         } catch (IOException ex) {
             throw translateIoException(ex, path);
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(path.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
         }
     }
 
@@ -431,43 +601,52 @@ public class RootedFileSystemProvider extends FileSystemProvider {
 
     @Override
     public void checkAccess(Path path, AccessMode... modes) throws IOException {
-        Path r = unroot(path);
-        FileSystemProvider p = provider(r);
         try {
+            Path r = unroot(path);
+            FileSystemProvider p = provider(r);
             p.checkAccess(r, modes);
         } catch (IOException ex) {
             throw translateIoException(ex, path);
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(path.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
         }
     }
 
     @Override
     public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
-        Path r = unroot(path);
-        FileSystemProvider p = provider(r);
-        return p.getFileAttributeView(r, type, options);
+        try {
+            return Files.getFileAttributeView(unroot(path, options), type, options);
+        } catch (ChrootException e) {
+            return null;
+        }
     }
 
     @Override
     public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options)
             throws IOException {
-        Path r = unroot(path);
-        if (log.isTraceEnabled()) {
-            log.trace("readAttributes({})[{}] type={}", path, r, type.getSimpleName());
-        }
-
-        FileSystemProvider p = provider(r);
         try {
+            Path r = unroot(path, options);
+            if (log.isTraceEnabled()) {
+                log.trace("readAttributes({})[{}] type={}", path, r, type.getSimpleName());
+            }
+            FileSystemProvider p = provider(r);
             return p.readAttributes(r, type, options);
         } catch (IOException ex) {
             throw translateIoException(ex, path);
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(path.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
         }
     }
 
     @Override
     public Map<String, Object> readAttributes(Path path, String attributes, LinkOption... options) throws IOException {
-        Path r = unroot(path);
-        FileSystemProvider p = provider(r);
         try {
+            Path r = unroot(path, options);
+            FileSystemProvider p = provider(r);
             Map<String, Object> attrs = p.readAttributes(r, attributes, options);
             if (log.isTraceEnabled()) {
                 log.trace("readAttributes({})[{}] {}: {}", path, r, attributes, attrs);
@@ -475,59 +654,73 @@ public class RootedFileSystemProvider extends FileSystemProvider {
             return attrs;
         } catch (IOException ex) {
             throw translateIoException(ex, path);
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(path.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
         }
     }
 
     @Override
     public void setAttribute(Path path, String attribute, Object value, LinkOption... options) throws IOException {
-        Path r = unroot(path);
-        if (log.isTraceEnabled()) {
-            log.trace("setAttribute({})[{}] {}={}", path, r, attribute, value);
-        }
-        FileSystemProvider p = provider(r);
         try {
+            Path r = unroot(path, options);
+            if (log.isTraceEnabled()) {
+                log.trace("setAttribute({})[{}] {}={}", path, r, attribute, value);
+            }
+            // Shall setting attributes on the root be allowed?
+            FileSystemProvider p = provider(r);
             p.setAttribute(r, attribute, value, options);
         } catch (IOException ex) {
             throw translateIoException(ex, path);
+        } catch (ChrootException e) {
+            throw new NoSuchFileException(path.toString());
+        } catch (InvalidPathException e) {
+            throw new IOException(e.getLocalizedMessage(), e);
         }
     }
 
     protected FileSystemProvider provider(Path path) {
-        FileSystem fs = path.getFileSystem();
-        return fs.provider();
+        return path.getFileSystem().provider();
     }
 
+    // TODO: return type should be RootedPath
     protected Path root(RootedFileSystem rfs, Path nat) {
-        if (nat.isAbsolute()) {
-            // preferred case - this isn't a symlink out of our jail
-            if (nat.startsWith(rfs.getRoot())) {
-                // If we have the same number of parts as the root, and start with the root, we must be the root.
-                if (nat.getNameCount() == rfs.getRoot().getNameCount()) {
-                    return rfs.getPath("/");
-                }
-
-                // We are the root, and more. Get the first name past the root because of how getPath works
-                String firstName = "/" + nat.getName(rfs.getRoot().getNameCount());
-
-                // the rooted path should have the number of parts past the root
-                String[] varargs = new String[nat.getNameCount() - rfs.getRoot().getNameCount() - 1];
-                int varargsCounter = 0;
-                for (int i = 1 + rfs.getRoot().getNameCount(); i < nat.getNameCount(); i++) {
-                    varargs[varargsCounter++] = nat.getName(i).toString();
-                }
-                return rfs.getPath(firstName, varargs);
-            }
-
-            // This is the case where there's a symlink jailbreak, so we return a relative link as the directories above
-            // the chroot don't make sense to present
-            // The behavior with the fs class is that we follow the symlink. Note that this is dangerous.
-            Path root = rfs.getRoot();
-            Path rel = root.relativize(nat);
-            return rfs.getPath("/" + rel);
-        } else {
-            // For a relative symlink, simply return it as a RootedPath. Note that this may break out of the chroot.
-            return rfs.getPath(nat.toString());
+        if (rfs.getRootFileSystem() != nat.getFileSystem()) {
+            // Don't reveal the base path in the exception message.
+            throw new ProviderMismatchException("base path not from base filesystem");
         }
+        if (nat.isAbsolute()) {
+            // Check root first. It's possible that the canonical root is a prefix of the root (for instance, if root is
+            // a symlink pointing up one directory), but the inverse is not possible.
+            String[] names = Helpers.stripPrefix(nat, rfs.getRoot());
+            if (names == null) {
+                try {
+                    names = Helpers.stripPrefix(nat, rfs.getCanonicalRoot());
+                } catch (IOException e) {
+                    log.error("root({},{}) cannot get canonical root", rfs, nat, e);
+                    names = null;
+                }
+            }
+            if (names == null) {
+                throw new InvalidPathException("", "Not under the root");
+            }
+            String rootedSep = rfs.getSeparator();
+            if (names.length == 0) {
+                return rfs.getPath(rootedSep);
+            }
+            if (!rootedSep.equals(nat.getFileSystem().getSeparator())) {
+                Helpers.checkNames(rootedSep, names);
+            }
+            return rfs.getPath(rootedSep, names);
+        }
+        // nat is a relative path
+        String[] names = Helpers.names(nat);
+        String rootedSep = rfs.getSeparator();
+        if (!rootedSep.equals(nat.getFileSystem().getSeparator())) {
+            Helpers.checkNames(rootedSep, names);
+        }
+        return rfs.getPath("", names);
     }
 
     /**
@@ -539,13 +732,20 @@ public class RootedFileSystemProvider extends FileSystemProvider {
      * @throws ProviderMismatchException if not a {@link RootedPath}
      */
     protected Path unroot(Path path) {
-        Objects.requireNonNull(path, "No path to unroot");
-        if (!(path instanceof RootedPath)) {
-            throw new ProviderMismatchException("unroot(" + path + ") is not a " + RootedPath.class.getSimpleName()
-                                                + " but rather a " + path.getClass().getSimpleName());
-        }
+        return resolveLocalPath(Helpers.rooted(path));
+    }
 
-        return resolveLocalPath((RootedPath) path);
+    /**
+     * @param  path                      The original (rooted) {@link Path}
+     * @param  options                   Whether to follow links
+     * @return                           The actual <U>absolute <B>local</B></U> {@link Path} represented by the rooted
+     *                                   one
+     * @see                              #resolveLocalPath(RootedPath)
+     * @throws IllegalArgumentException  if {@code null} path argument
+     * @throws ProviderMismatchException if not a {@link RootedPath}
+     */
+    protected Path unroot(Path path, LinkOption... options) {
+        return resolveLocalPath(Helpers.rooted(path), IoUtils.followLinks(options) || path.getNameCount() == 0, true);
     }
 
     /**
@@ -554,20 +754,140 @@ public class RootedFileSystemProvider extends FileSystemProvider {
      * @throws InvalidPathException If the resolved path is not a proper sub-path of the rooted file system
      */
     protected Path resolveLocalPath(RootedPath path) {
-        Objects.requireNonNull(path, "No rooted path to resolve");
-        RootedFileSystem rfs = path.getFileSystem();
-        Path root = rfs.getRoot();
-        // initialize a list for the new file name parts
-        Path resolved = IoUtils.chroot(root, path);
+        return resolveLocalPath(path, true, true);
+    }
 
-        /*
-         * This can happen for Windows since we represent its paths as /C:/some/path, so substring(1) yields
-         * C:/some/path - which is resolved as an absolute path (which we don't want).
-         *
-         * This also is a security assertion to protect against unknown attempts to break out of the chroot jail
-         */
-        if (!resolved.normalize().startsWith(root)) {
-            throw new InvalidPathException(root.toString(), "Not under root");
+    /**
+     * @param  path                 The original {@link RootedPath} - never {@code null}
+     * @param  followLinks          Whether links are to be followed
+     * @param  lastMustExist        Whether the last component of the {@code path} is required to exist
+     * @return                      The actual <U>absolute <B>local</B></U> {@link Path} represented by the rooted one
+     * @throws InvalidPathException If the resolved path is not a proper sub-path of the rooted file system
+     */
+    protected Path resolveLocalPath(RootedPath path, boolean followLinks, boolean lastMustExist) {
+        Objects.requireNonNull(path, "No rooted path to resolve");
+        RootedPath toResolve = path.toAbsolutePath();
+        RootedFileSystem rfs = path.getFileSystem();
+        FileSystem baseFs = rfs.getRootFileSystem();
+        String baseSep = baseFs.getSeparator();
+        String rootedSep = rfs.getSeparator();
+        // RootedFileSystemProviderTest.breakOutOfChroot[1-6] operate on the assumption that .. at the root returns the
+        // root. This would be typical Linux behavior, but (a) it's not guaranteed and (b) it's inconsistent with the
+        // implementation of BasePath.getParent(). What now? We can simply strip any leading . and .. components.
+        // However, we may get back to the root via symlinks anyway, and if those are then followed by .. we might still
+        // end up going beyond the root. Symlinks starting with a sequence of .. can go beyond the root in the base file
+        // system in any case. We'd catch this at the very latest on access and report a ChrootException, but it would
+        // again be inconsistent.
+        //
+        // For now, and to keep some similarity of unchanged behavior, strip those leading . and .. components. But this
+        // design should perhaps be revisited at some point.
+        String[] names = Helpers.stripLeadingDots(Helpers.names(toResolve));
+        if (!rootedSep.equals(baseSep)) {
+            Helpers.checkNames(baseSep, names);
+        }
+        Path baseRoot;
+        try {
+            baseRoot = rfs.getCanonicalRoot();
+        } catch (IOException | SecurityException e) {
+            log.error("resolveLocalPath({}): cannot get root", path, e);
+            throw new IllegalStateException("Cannot get root");
+        }
+
+        if (names.length == 0) {
+            return baseRoot;
+        }
+        if (names.length == 1) {
+            if (".".equals(names[0])) {
+                return baseRoot;
+            } else if ("..".equals(names[0])) {
+                throw new ChrootException(path.toString());
+            }
+        }
+        // getPath does normalize the names and throws if a name contains an invalid character
+        Path resolved;
+        try {
+            resolved = baseFs.getPath(baseRoot.toString(), names);
+        } catch (InvalidPathException e) {
+            throw new InvalidPathException(path.toString(), "Cannot create base path");
+        }
+        // Here we can be sure that all names are simple filenames, and they're valid, so they can't be Windows UNC
+        // paths or drive-relative paths if the underlying real file system is a Windows file system.
+        return baseResolve(resolved, baseRoot, path, names, followLinks, lastMustExist, 0);
+    }
+
+    // TODO: resolve the tail recursion into a loop
+    @SuppressWarnings("checkstyle:NestedIfDepth") // We have 4, only 3 allowed... get off my back!
+    private Path baseResolve(
+            Path basePath, Path baseRoot, Path original, String[] names, boolean followLinks,
+            boolean lastMustExist, int depth) {
+        if (depth > MAX_LINK_DEPTH) {
+            InvalidPathException ex = new InvalidPathException(original.toString(), "Link depth > 20, abandoning.");
+            ex.initCause(new FileSystemLoopException(original.toString()));
+            throw ex;
+        }
+        boolean inRoot = false;
+        Path resolved = basePath;
+        try {
+            boolean doParent = true;
+            String last = names[names.length - 1];
+            if (followLinks) {
+                try {
+                    resolved = resolved.toRealPath();
+                    inRoot = resolved.startsWith(baseRoot);
+                    doParent = false;
+                } catch (NoSuchFileException e) {
+                    if (lastMustExist || ".".equals(last) || "..".equals(last)) {
+                        throw e;
+                    }
+                }
+            }
+            if (doParent) {
+                resolved = resolved.getParent().toRealPath();
+                inRoot = resolved.startsWith(baseRoot);
+                if (inRoot) {
+                    if (".".equals(last)) {
+                        // Nothing to do, resolved is the result if it is a directory. Otherwise it's an invalid path.
+                        if (Files.isDirectory(resolved)) {
+                            return resolved;
+                        }
+                        throw new InvalidPathException(original.toString(), "Parent of . is not a directory");
+                    } else if ("..".equals(last)) {
+                        if (resolved.equals(baseRoot)) {
+                            inRoot = false;
+                        } else if (Files.isDirectory(resolved)) {
+                            resolved = resolved.getParent();
+                            inRoot = resolved.startsWith(baseRoot);
+                        } else {
+                            throw new InvalidPathException(original.toString(), "Parent of .. is not a directory");
+                        }
+                    } else {
+                        resolved = resolved.resolve(last);
+                    }
+                    if (inRoot && followLinks && Files.isSymbolicLink(resolved)) {
+                        // The above toRealPath() could have failed because the link target didn't exist. If the link
+                        // points to a path, but only the last component didn't exist, then we should still resolve it!
+                        Path baseLinkPath = Files.readSymbolicLink(resolved);
+                        String[] baseNames = Helpers.names(baseLinkPath);
+                        if (baseNames.length == 0) {
+                            // It links to a root in the base system: assume there is no parent. So if the original
+                            // toRealPath() couldn't work with this, it's pointless to try again.
+                            inRoot = false;
+                        } else {
+                            if (!baseLinkPath.isAbsolute()) {
+                                // Resolve the link target against the directory containing the link.
+                                baseLinkPath = resolved.getParent().resolve(baseLinkPath);
+                            }
+                            return baseResolve(baseLinkPath, baseRoot, original, baseNames, followLinks, false, depth + 1);
+                        }
+                    }
+                }
+            }
+        } catch (IOException | SecurityException e) {
+            // Intentionally do not propagate; the exception might reveal details about the base filesystem that we
+            // don't want to share.
+        }
+        if (!inRoot) {
+            throw new ChrootException(original.toString());
         }
         return resolved;
     }
@@ -623,5 +943,130 @@ public class RootedFileSystemProvider extends FileSystemProvider {
             ret.append(toFix.getName(partNum++));
         }
         return ret.toString();
+    }
+
+    protected static class ChrootException extends IllegalArgumentException {
+
+        private static final long serialVersionUID = 1L;
+
+        ChrootException(String path) {
+            super(path);
+        }
+    }
+
+    static final class Helpers {
+
+        private Helpers() {
+            // Not to be instantiated
+        }
+
+        public static String[] names(Path p) {
+            String[] result = new String[p.getNameCount()];
+            for (int i = 0; i < result.length; i++) {
+                result[i] = p.getName(i).toString();
+            }
+            return result;
+        }
+
+        public static void checkNames(String separator, String... names) {
+            if (Arrays.stream(names).anyMatch(n -> n.contains(separator))) {
+                throw new InvalidPathException(names.toString(), "Components must not contain " + separator);
+            }
+        }
+
+        public static RootedPath rooted(Path path) {
+            if (path instanceof RootedPath) {
+                return (RootedPath) path;
+            }
+            Objects.requireNonNull(path, "Expected a non-null RootedPath");
+            throw new ProviderMismatchException("rooted(" + path + ") is not a RootedPath but a " + path.getClass().getName());
+        }
+
+        public static RootedPath sanitizeTrailing(RootedPath path) throws FileSystemException {
+            // Remove trailing . or ..
+            while (path.getNameCount() > 0) {
+                String last = path.getFileName().toString();
+                if (last.equals(".")) {
+                    // Well, it could be /foo/bar/non_existing/.
+                    path = path.getParent();
+                } else if (last.equals("..")) {
+                    // /foo/bar/non_existing/.. would be /foo/bar and exist anyway.
+                    // /foo/bar/non_existing/still_non_existing/.. would be /foo/bar/non_existing, but we simply forbid
+                    // this.
+                    throw new AccessDeniedException(path.toString(), null, "File name must contain trailing ..");
+                } else {
+                    break;
+                }
+            }
+            if (path.getNameCount() == 0) {
+                throw new FileAlreadyExistsException(path.toString());
+            }
+            return path;
+        }
+
+        public static String[] stripLeadingDots(String[] names) {
+            for (int i = 0; i < names.length; i++) {
+                if (".".equals(names[i]) || "..".equals(names[i])) {
+                    continue;
+                }
+                return Arrays.copyOfRange(names, i, names.length);
+            }
+            return new String[0];
+        }
+
+        public static String[] stripPrefix(Path path, Path prefix) {
+            if (!path.startsWith(prefix)) {
+                return null;
+            }
+            int n = path.getNameCount();
+            int m = prefix.getNameCount();
+            String[] result = new String[n - m];
+            for (int i = m; i < n; i++) {
+                result[i - m] = path.getName(i).toString();
+            }
+            return result;
+        }
+
+        public static Path unrootPossiblyNonexisting(RootedPath path) {
+            RootedFileSystem rootFs = path.getFileSystem();
+            FileSystem baseFs = rootFs.getRootFileSystem();
+            String baseSep = baseFs.getSeparator();
+            String rootSep = rootFs.getSeparator();
+            String names[] = names(path);
+            if (!(rootSep.equals(baseSep))) {
+                Helpers.checkNames(baseSep, names);
+            }
+            Path baseRoot = rootFs.getRoot();
+            Path fullPath;
+            try {
+                fullPath = baseFs.getPath(baseRoot.toString(), names);
+            } catch (InvalidPathException e) {
+                throw new InvalidPathException(path.toString(), "Components not valid for base filesystem");
+            }
+            return fullPath;
+        }
+
+        public static Path unrootRelative(RootedPath directory, RootedPath path) {
+            RootedFileSystem rootFs = path.getFileSystem();
+            Path baseRoot = rootFs.getRoot();
+            Path fullPath = unrootPossiblyNonexisting(path);
+            // Now we are sure that all components are valid for the base. So if we now create a base path from them, it
+            // will be a relative path.
+            String[] relative = stripPrefix(fullPath, baseRoot);
+            if (relative == null || relative.length == 0) {
+                throw new InvalidPathException(path.toString(), "Relative symlink path ended up empty in base filesystem");
+            }
+            // Note that the result may well go outside of root when the link is accessed. We have no way to prevent
+            // this here; the link target needs not exist yet, and the link may get moved around, which may make it
+            // point elsewhere.
+            //
+            // We do check on access via unroot: if the final canonical path is outside of the root, we do throw a
+            // ChrootException. Note that *temporarily* leaving the root if an intermediary path component is such a
+            // symlink that exits the root tree, but then comes back under the root via further path components, is
+            // tolerated. We also have no real way to prevent that.
+            FileSystem baseFs = rootFs.getRootFileSystem();
+            return baseFs.getPath("", relative);
+        }
+
     }
 }

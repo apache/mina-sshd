@@ -22,7 +22,7 @@
     <parent>
         <groupId>org.apache</groupId>
         <artifactId>apache</artifactId>
-        <version>37</version>
+        <version>40</version>
     </parent>
 
     <groupId>org.apache.sshd</groupId>
@@ -67,7 +67,7 @@
         <connection>scm:git:https://gitbox.apache.org/repos/asf/mina-sshd.git</connection>
         <developerConnection>scm:git:https://gitbox.apache.org/repos/asf/mina-sshd.git</developerConnection>
         <url>https://github.com/apache/mina-sshd/tree/${project.scm.tag}</url>
-        <tag>sshd-3.0.0-M7</tag>
+        <tag>dev_3.0</tag>
     </scm>
 
     <properties>
@@ -87,7 +87,7 @@
         <javac.release>${java.sdk.version}</javac.release>
         <maven.compiler.release>${java.sdk.version}</maven.compiler.release>
         <ant.version>1.10.18</ant.version>
-        <build-helper-maven-plugin.version>3.6.1</build-helper-maven-plugin.version>
+        <build-helper-maven-plugin.version>3.7.0</build-helper-maven-plugin.version>
 
         <required.java.version>[${java.sdk.version},)</required.java.version>
 
@@ -112,7 +112,7 @@
         <grpc.version>1.85.1</grpc.version> <!-- Used only in tests -->
 
         <maven.archiver.version>3.6.6</maven.archiver.version>
-        <plexus.archiver.version>4.11.0</plexus.archiver.version>
+        <plexus.archiver.version>4.15.0</plexus.archiver.version>
         <!-- See https://pmd.github.io/ for available latest version -->
         <pmd.version>7.29.0</pmd.version>
         <japicmp.version>0.23.1</japicmp.version>
@@ -217,7 +217,7 @@
                     <plugin>
                         <groupId>org.owasp</groupId>
                         <artifactId>dependency-check-maven</artifactId>
-                        <version>12.2.0</version>
+                        <version>13.0.0</version>
                             <!-- see https://jeremylong.github.io/DependencyCheck/dependency-check-maven/configuration.html -->
                         <configuration>
                                 <!-- see https://github.com/jeremylong/DependencyCheck/issues/1394 -->
@@ -265,13 +265,13 @@
                             <dependency>
                                 <groupId>org.codehaus.plexus</groupId>
                                 <artifactId>plexus-compiler-javac-errorprone</artifactId>
-                                <version>2.15.0</version>
+                                <version>2.18.0</version>
                             </dependency>
                             <!-- override plexus-compiler-javac-errorprone's dependency on Error Prone with the latest version -->
                             <dependency>
                                 <groupId>com.google.errorprone</groupId>
                                 <artifactId>error_prone_core</artifactId>
-                                <version>2.43.0</version>
+                                <version>2.52.0</version>
                             </dependency>
                         </dependencies>
                     </plugin>
@@ -721,13 +721,12 @@
                         <consoleOutput>true</consoleOutput>
                         <excludes>
                             <exclude>.asf.yaml</exclude>
-                            <exclude>*.md</exclude>
+                            <exclude>**/*.md</exclude>
                             <exclude>.github/**</exclude>
                             <exclude>docs/**</exclude>
                             <exclude>sshd-sources/**</exclude>
-                            <exclude>src/test/resources/**</exclude>
-                            <exclude>src/main/resources/org/apache/sshd/benchmarks/**</exclude>
-                            <exclude>src/main/java/org/apache/sshd/benchmarks/**/*.md</exclude>
+                            <exclude>**/src/test/resources/**</exclude>
+                            <exclude>**/src/main/resources/org/apache/sshd/benchmarks/**</exclude>
                             <exclude>**/stty-output-*.txt</exclude>
                             <exclude>**/target/**</exclude>
                             <!-- formatter plugin cache folder -->
@@ -799,11 +798,6 @@
                             <groupId>org.codehaus.plexus</groupId>
                             <artifactId>plexus-archiver</artifactId>
                             <version>${plexus.archiver.version}</version>
-                        </dependency>
-                        <dependency>
-                            <groupId>commons-io</groupId>
-                            <artifactId>commons-io</artifactId>
-                            <version>2.21.0</version>
                         </dependency>
                     </dependencies>
                 </plugin>
@@ -1263,7 +1257,7 @@
             <plugin>
                 <groupId>org.apache.felix</groupId>
                 <artifactId>maven-bundle-plugin</artifactId>
-                <version>6.0.0</version>
+                <version>6.2.0</version>
                 <inherited>true</inherited>
                 <extensions>true</extensions>
                 <executions>

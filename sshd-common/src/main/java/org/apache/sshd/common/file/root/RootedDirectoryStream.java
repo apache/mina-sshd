@@ -21,6 +21,7 @@ package org.apache.sshd.common.file.root;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Path;
+import java.nio.file.ProviderMismatchException;
 import java.util.Iterator;
 
 /**
@@ -49,6 +50,7 @@ public class RootedDirectoryStream implements DirectoryStream<Path> {
 
     protected Iterator<Path> root(RootedFileSystem rfs, Iterator<Path> iter) {
         return new Iterator<Path>() {
+
             @Override
             public boolean hasNext() {
                 return iter.hasNext();
@@ -60,4 +62,27 @@ public class RootedDirectoryStream implements DirectoryStream<Path> {
             }
         };
     }
+
+    protected static class Filter implements DirectoryStream.Filter<Path> {
+
+        private final DirectoryStream.Filter<? super Path> delegate;
+
+        private final RootedFileSystem fs;
+
+        Filter(DirectoryStream.Filter<? super Path> delegate, RootedFileSystem fs) {
+            this.delegate = delegate;
+            this.fs = fs;
+        }
+
+        @Override
+        public boolean accept(Path entry) throws IOException {
+            Path e = entry;
+            if (fs.getRootFileSystem() != e.getFileSystem()) {
+                throw new ProviderMismatchException("DirectoryStream returns items from another filesystem.");
+            }
+            return delegate.accept(fs.provider().root(fs, e));
+        }
+
+    }
+
 }

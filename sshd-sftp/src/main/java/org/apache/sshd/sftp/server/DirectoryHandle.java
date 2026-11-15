@@ -23,6 +23,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Path;
 import java.util.Iterator;
 
+import org.apache.sshd.common.util.ExceptionUtils;
 import org.apache.sshd.sftp.client.fs.impl.SftpUtils;
 
 /**
@@ -44,6 +45,10 @@ public class DirectoryHandle extends Handle implements Iterator<Path> {
 
         SftpFileSystemAccessor accessor = subsystem.getFileSystemAccessor();
         signalHandleOpening();
+        Path parent = dir.getParent();
+        if (parent == null) {
+            sendDotDot = false; // if no parent then no need to send ".."
+        }
         // If the file system itself is a SftpFileSystem, then we do actually get "." and ".." entries from the upstream server.
         // In that case we want the DirectoryStream to report them so that we can have the attributes directly.
         SftpUtils.DIRECTORY_WITH_DOTS.set(Boolean.TRUE);
@@ -57,17 +62,17 @@ public class DirectoryHandle extends Handle implements Iterator<Path> {
             SftpUtils.DIRECTORY_WITH_DOTS.remove();
         }
         withDots = haveDots;
-        Path parent = dir.getParent();
-        if (parent == null) {
-            sendDotDot = false; // if no parent then no need to send ".."
-        }
-        fileList = ds.iterator();
 
         try {
+            fileList = ds.iterator();
             signalHandleOpen();
-        } catch (IOException e) {
-            close();
-            throw e;
+        } catch (Throwable failure) {
+            try {
+                close();
+            } catch (IOException ex) {
+                failure.addSuppressed(ex);
+            }
+            ExceptionUtils.rethrowAsIoException(failure);
         }
     }
 

@@ -18,6 +18,7 @@
  */
 package org.apache.sshd.sftp.client;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -56,6 +57,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
 import com.jcraft.jsch.ChannelSftp;
 import com.jcraft.jsch.JSch;
@@ -114,9 +116,12 @@ import org.apache.sshd.util.test.SimpleUserInfo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.MethodOrderer.MethodName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * @author <a href="mailto:dev@mina.apache.org">Apache MINA SSHD Project</a>
@@ -127,6 +132,8 @@ class SftpTest extends AbstractSftpClientTestSupport {
 
     private static final Map<String, OptionalFeature> EXPECTED_EXTENSIONS
             = AbstractSftpSubsystemHelper.DEFAULT_SUPPORTED_CLIENT_EXTENSIONS;
+
+    private static final Logger LOG = LoggerFactory.getLogger(SftpTest.class);
 
     private com.jcraft.jsch.Session session;
 
@@ -1651,6 +1658,280 @@ class SftpTest extends AbstractSftpClientTestSupport {
                             "Unsupported default OpenSSH extension: " + extensionName);
                 }
             }
+        }
+    }
+
+    @Test
+    public void testSymlinkUp() throws Exception {
+        Assumptions.assumeFalse(OsUtils.isWin32(), "Test needs symlinks");
+        setupServer();
+        Path targetPath = detectTargetFolder();
+        Path lclSftp = CommonTestSupportUtils.resolve(targetPath, SftpConstants.SFTP_SUBSYSTEM_NAME, getClass().getSimpleName(),
+                getCurrentTestName());
+        CommonTestSupportUtils.deleteRecursive(lclSftp);
+
+        Path parentPath = targetPath.getParent();
+        Path clientFolder = assertHierarchyTargetFolderExists(lclSftp.resolve("client"));
+        Path link = clientFolder.resolve("link");
+        try (SftpClient sftp = createSingleSessionClient()) {
+            String linkPath = CommonTestSupportUtils.resolveRelativeRemotePath(parentPath, link);
+            sftp.link(linkPath, "..", true);
+            assertTrue(Files.exists(link, LinkOption.NOFOLLOW_LINKS));
+            assertTrue(Files.isDirectory(link));
+            assertTrue(Files.isSymbolicLink(link));
+            assertEquals(lclSftp.toRealPath(), link.toRealPath());
+            // And it must be possible to read this directory
+            Collection<DirEntry> entries = sftp.readEntries(linkPath);
+            assertEquals(".,..,client", entries.stream().map(DirEntry::getFilename).collect(Collectors.joining(",")));
+        } finally {
+            Files.deleteIfExists(link);
+        }
+    }
+
+    @Test
+    public void testOutOfRootAccess() throws Exception {
+        Assumptions.assumeFalse(OsUtils.isWin32(), "Test needs symlinks");
+        setupServer();
+        Path targetPath = detectTargetFolder();
+        Path lclSftp = CommonTestSupportUtils.resolve(targetPath, SftpConstants.SFTP_SUBSYSTEM_NAME, getClass().getSimpleName(),
+                getCurrentTestName());
+        CommonTestSupportUtils.deleteRecursive(lclSftp);
+
+        Path parentPath = targetPath.getParent();
+        Path beyondRoot = parentPath.getParent().resolve("out_of_root.txt");
+        try {
+            Files.write(beyondRoot, "Out of root!".getBytes(StandardCharsets.US_ASCII));
+            Path clientFolder = assertHierarchyTargetFolderExists(lclSftp.resolve("client"));
+            Path link = clientFolder.resolve("link");
+            try (SftpClient sftp = createSingleSessionClient()) {
+                String linkPath = CommonTestSupportUtils.resolveRelativeRemotePath(parentPath, link);
+                String clientFolderPath = CommonTestSupportUtils.resolveRelativeRemotePath(parentPath, clientFolder);
+                LOG.warn("{}->{}", linkPath, clientFolderPath);
+                sftp.link(linkPath, '/' + clientFolderPath, true);
+                assertTrue(Files.exists(link, LinkOption.NOFOLLOW_LINKS));
+                assertTrue(Files.isDirectory(link));
+                assertTrue(Files.isSymbolicLink(link));
+                assertEquals(clientFolder.toRealPath(), link.toRealPath());
+                // The root of the file system is at the parent of target. So linkPath is
+                // "/target/sftp/SftpTest/testOutOfRootAccess/client/link". Adding 6 ".." brings us to the parent of the
+                // root, but appears valid if only string operations are used to validate the path.
+                try (InputStream in = new BufferedInputStream(sftp.read(linkPath + "/../../../../../../out_of_root.txt"));
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    IoUtils.copy(in, out);
+                    assertEquals("", out.toString(StandardCharsets.ISO_8859_1.name()));
+                    fail("Should have gotten an exception");
+                } catch (Exception e) {
+                    // It's OK!
+                }
+            } finally {
+                Files.deleteIfExists(link);
+            }
+
+        } finally {
+            assertTrue(Files.deleteIfExists(beyondRoot), "Out-of-root file should be deleted");
+        }
+    }
+
+    @Test
+    public void testOutOfRootAccess2() throws Exception {
+        Assumptions.assumeFalse(OsUtils.isWin32(), "Test needs symlinks");
+        setupServer();
+        Path targetPath = detectTargetFolder();
+        Path lclSftp = CommonTestSupportUtils.resolve(targetPath, SftpConstants.SFTP_SUBSYSTEM_NAME, getClass().getSimpleName(),
+                getCurrentTestName());
+        CommonTestSupportUtils.deleteRecursive(lclSftp);
+
+        Path parentPath = targetPath.getParent();
+        Path beyondRoot = parentPath.getParent().resolve("out_of_root.txt");
+        try {
+            Files.write(beyondRoot, "Out of root!".getBytes(StandardCharsets.US_ASCII));
+            Path clientFolder = assertHierarchyTargetFolderExists(lclSftp.resolve("client"));
+            Path link = clientFolder.resolve("link");
+            try (SftpClient sftp = createSingleSessionClient()) {
+                String linkPath = CommonTestSupportUtils.resolveRelativeRemotePath(parentPath, link);
+                LOG.warn("{}->{}", linkPath, ".");
+                sftp.link(linkPath, ".", true);
+                assertTrue(Files.exists(link, LinkOption.NOFOLLOW_LINKS));
+                assertTrue(Files.isDirectory(link));
+                assertTrue(Files.isSymbolicLink(link));
+                assertEquals(clientFolder.toRealPath(), link.toRealPath());
+                // The root of the file system is at the parent of target. So linkPath is
+                // "target/sftp/SftpTest/testOutOfRootAccess/client/link". Adding 6 ".." brings us to the parent of the
+                // root, but appears valid if only string operations are used to validate the path.
+                try (InputStream in = new BufferedInputStream(sftp.read(linkPath + "/../../../../../../out_of_root.txt"));
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    IoUtils.copy(in, out);
+                    assertEquals("", out.toString(StandardCharsets.ISO_8859_1.name()));
+                    fail("Should have gotten an exception");
+                } catch (Exception e) {
+                    // It's OK!
+                }
+            } finally {
+                Files.deleteIfExists(link);
+            }
+
+        } finally {
+            assertTrue(Files.deleteIfExists(beyondRoot), "Out-of-root file should be deleted");
+        }
+    }
+
+    @Test
+    public void testOutOfRootAccess3() throws Exception {
+        Assumptions.assumeFalse(OsUtils.isWin32(), "Test needs symlinks");
+        setupServer();
+        Path targetPath = detectTargetFolder();
+        Path lclSftp = CommonTestSupportUtils.resolve(targetPath, SftpConstants.SFTP_SUBSYSTEM_NAME, getClass().getSimpleName(),
+                getCurrentTestName());
+        CommonTestSupportUtils.deleteRecursive(lclSftp);
+
+        Path parentPath = targetPath.getParent();
+        Path beyondRoot = parentPath.getParent().resolve("out_of_root.txt");
+        try {
+            Files.write(beyondRoot, "Out of root!".getBytes(StandardCharsets.US_ASCII));
+            Path clientFolder = assertHierarchyTargetFolderExists(lclSftp.resolve("client"));
+            Path link = clientFolder.resolve("link");
+            try (SftpClient sftp = createSingleSessionClient()) {
+                String linkPath = CommonTestSupportUtils.resolveRelativeRemotePath(parentPath, link);
+                LOG.warn("{}->{}", linkPath, "..");
+                sftp.link(linkPath, "..", true);
+                assertTrue(Files.exists(link, LinkOption.NOFOLLOW_LINKS));
+                assertTrue(Files.isDirectory(link));
+                assertTrue(Files.isSymbolicLink(link));
+                assertEquals(lclSftp.toRealPath(), link.toRealPath());
+                // The root of the file system is at the parent of target. So linkPath is
+                // "/target/sftp/SftpTest/testOutOfRootAccess3/client/link". Adding 5 ".." brings us to the parent of
+                // the root, but appears valid if only string operations are used to validate the path.
+                try (InputStream in = new BufferedInputStream(sftp.read(linkPath + "/../../../../../out_of_root.txt"));
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    IoUtils.copy(in, out);
+                    assertEquals("", out.toString(StandardCharsets.ISO_8859_1.name()));
+                    fail("Should have gotten an exception");
+                } catch (Exception e) {
+                    // It's OK!
+                }
+            } finally {
+                Files.deleteIfExists(link);
+            }
+
+        } finally {
+            assertTrue(Files.deleteIfExists(beyondRoot), "Out-of-root file should be deleted");
+        }
+    }
+
+    @Test
+    public void testOutOfRootAccess4() throws Exception {
+        Assumptions.assumeFalse(OsUtils.isWin32(), "Test needs symlinks");
+        setupServer();
+        Path targetPath = detectTargetFolder();
+        Path lclSftp = CommonTestSupportUtils.resolve(targetPath, SftpConstants.SFTP_SUBSYSTEM_NAME, getClass().getSimpleName(),
+                getCurrentTestName());
+        CommonTestSupportUtils.deleteRecursive(lclSftp);
+
+        Path parentPath = targetPath.getParent();
+        Path beyondRoot = parentPath.getParent().resolve("out_of_root.txt");
+        try {
+            Files.write(beyondRoot, "Out of root!".getBytes(StandardCharsets.US_ASCII));
+            Path link = parentPath.resolve("link");
+            try (SftpClient sftp = createSingleSessionClient()) {
+                String linkPath = CommonTestSupportUtils.resolveRelativeRemotePath(parentPath, link);
+                LOG.warn("{}->{}", linkPath, "/");
+                sftp.link(linkPath, "/", true);
+                assertTrue(Files.exists(link, LinkOption.NOFOLLOW_LINKS));
+                assertTrue(Files.isDirectory(link));
+                assertTrue(Files.isSymbolicLink(link));
+                assertEquals(parentPath.toRealPath(), link.toRealPath());
+                try (InputStream in = new BufferedInputStream(sftp.read(linkPath + "/../out_of_root.txt"));
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    IoUtils.copy(in, out);
+                    assertEquals("", out.toString(StandardCharsets.ISO_8859_1.name()));
+                    fail("Should have gotten an exception");
+                } catch (Exception e) {
+                    // It's OK!
+                }
+            } finally {
+                Files.deleteIfExists(link);
+            }
+
+        } finally {
+            assertTrue(Files.deleteIfExists(beyondRoot), "Out-of-root file should be deleted");
+        }
+    }
+
+    @Test
+    public void testOutOfRootAccess5() throws Exception {
+        // Let's be a bit more ambitious: read the source file of CommonModuleProperties.java over in the sshd-common
+        // bundle.
+        Assumptions.assumeFalse(OsUtils.isWin32(), "Test needs symlinks");
+        setupServer();
+        Path targetPath = detectTargetFolder();
+        Path lclSftp = CommonTestSupportUtils.resolve(targetPath, SftpConstants.SFTP_SUBSYSTEM_NAME, getClass().getSimpleName(),
+                getCurrentTestName());
+        CommonTestSupportUtils.deleteRecursive(lclSftp);
+
+        Path parentPath = targetPath.getParent();
+        Path beyondRoot = parentPath.getParent().resolve("out_of_root.txt");
+        try {
+            Files.write(beyondRoot, "Out of root!".getBytes(StandardCharsets.US_ASCII));
+            Path link = parentPath.resolve("link");
+            try (SftpClient sftp = createSingleSessionClient()) {
+                String linkPath = CommonTestSupportUtils.resolveRelativeRemotePath(parentPath, link);
+                LOG.warn("{}->{}", linkPath, "/");
+                sftp.link(linkPath, "/", true);
+                assertTrue(Files.exists(link, LinkOption.NOFOLLOW_LINKS));
+                assertTrue(Files.isDirectory(link));
+                assertTrue(Files.isSymbolicLink(link));
+                assertEquals(parentPath.toRealPath(), link.toRealPath());
+                try (InputStream in = new BufferedInputStream(sftp
+                        .read(linkPath + "/../sshd-common/src/main/java/org/apache/sshd/common/CommonModuleProperties.java"));
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    IoUtils.copy(in, out);
+                    String content = out.toString(StandardCharsets.UTF_8.name());
+                    assertTrue(content.contains("class CommonModuleProperties"), "Unexpected content " + content);
+                    LOG.warn("{}", content);
+                    fail("Should have gotten an exception");
+                } catch (Exception e) {
+                    // It's OK!
+                }
+            } finally {
+                Files.deleteIfExists(link);
+            }
+
+        } finally {
+            assertTrue(Files.deleteIfExists(beyondRoot), "Out-of-root file should be deleted");
+        }
+    }
+
+    @Test
+    public void testReadDirLink() throws Exception {
+        // Create a perfectly valid link to a directory and try to list the parent directory (also perfectly valid).
+        Assumptions.assumeFalse(OsUtils.isWin32(), "Test needs symlinks");
+        setupServer();
+        Path targetPath = detectTargetFolder();
+        Path lclSftp = CommonTestSupportUtils.resolve(targetPath, SftpConstants.SFTP_SUBSYSTEM_NAME, getClass().getSimpleName(),
+                getCurrentTestName());
+        CommonTestSupportUtils.deleteRecursive(lclSftp);
+
+        Path parentPath = targetPath.getParent();
+        Path clientFolder = assertHierarchyTargetFolderExists(lclSftp.resolve("client"));
+        Path link = clientFolder.resolve("link");
+        Path dir = clientFolder.resolve("dir0");
+        Path subdir = dir.resolve("dir1");
+        try (SftpClient sftp = createSingleSessionClient()) {
+            String dirPath = CommonTestSupportUtils.resolveRelativeRemotePath(parentPath, dir);
+            sftp.mkdir(dirPath);
+            String subdirPath = CommonTestSupportUtils.resolveRelativeRemotePath(parentPath, subdir);
+            sftp.mkdir(subdirPath);
+            String linkPath = CommonTestSupportUtils.resolveRelativeRemotePath(parentPath, link);
+            sftp.link(linkPath, "./dir0/dir1", true);
+            assertTrue(Files.exists(link, LinkOption.NOFOLLOW_LINKS));
+            assertTrue(Files.isDirectory(link));
+            assertTrue(Files.isSymbolicLink(link));
+            assertEquals(subdir.toRealPath(), link.toRealPath());
+            // Should read dir0
+            assertEquals(".,..,dir1",
+                    sftp.readEntries(linkPath + "/..").stream().map(DirEntry::getFilename).collect(Collectors.joining(",")));
+        } finally {
+            Files.deleteIfExists(link);
         }
     }
 
