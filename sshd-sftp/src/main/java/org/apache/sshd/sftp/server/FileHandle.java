@@ -98,7 +98,7 @@ public class FileHandle extends Handle {
         this.fileChannel = channel;
 
         try {
-            if (doAttrs) {
+            if (doAttrs && fileAttrs.length > 0) {
                 subsystem.doSetAttributes(SftpConstants.SSH_FXP_OPEN, "", file, attrs, false);
             }
             signalHandleOpen();
