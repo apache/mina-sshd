@@ -209,7 +209,6 @@
                         </goals>
                         <configuration>
                             <classifier>reusable-tests</classifier>
-                            <finalName>${project.build.finalName}-reusable</finalName>
                             <excludes>
                                 <exclude>org/apache/sshd/util/test/**/*</exclude>
                             </excludes>

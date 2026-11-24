@@ -375,7 +375,7 @@ public class ClientSessionTest extends BaseTestSupport {
 
                 Throwable exception = future.getException();
                 String message = exception.getMessage();
-                assertTrue(message.contains("too many header lines"), authId + " invalid exception message: " + message);
+                assertTrue(message.contains("No identification received"), authId + " invalid exception message: " + message);
             }
         } finally {
             CoreModuleProperties.SERVER_EXTRA_IDENTIFICATION_LINES.set(sshd, null);

@@ -38,6 +38,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.apache.sshd.common.util.ExceptionUtils;
 import org.apache.sshd.common.util.GenericUtils;
 import org.apache.sshd.common.util.MapEntryUtils;
 import org.apache.sshd.common.util.io.IoUtils;
@@ -84,6 +85,7 @@ public class FileHandle extends Handle {
                 : fileAttributes.toArray(new FileAttribute<?>[fileAttributes.size()]);
 
         SftpFileSystemAccessor accessor = subsystem.getFileSystemAccessor();
+        boolean doAttrs = false;
         SeekableByteChannel channel;
         try {
             channel = accessor.openFile(
@@ -91,15 +93,22 @@ public class FileHandle extends Handle {
         } catch (UnsupportedOperationException e) {
             channel = accessor.openFile(
                     subsystem, this, file, handle, openOptions, IoUtils.EMPTY_FILE_ATTRIBUTES);
-            subsystem.doSetAttributes(SftpConstants.SSH_FXP_OPEN, "", file, attrs, false);
+            doAttrs = true;
         }
         this.fileChannel = channel;
 
         try {
+            if (doAttrs && fileAttrs.length > 0) {
+                subsystem.doSetAttributes(SftpConstants.SSH_FXP_OPEN, "", file, attrs, false);
+            }
             signalHandleOpen();
-        } catch (IOException e) {
-            close();
-            throw e;
+        } catch (Throwable failure) {
+            try {
+                close();
+            } catch (Throwable ex) {
+                failure.addSuppressed(ex);
+            }
+            ExceptionUtils.rethrowAsIoException(failure);
         }
     }
 

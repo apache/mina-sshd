@@ -118,52 +118,40 @@ public class AbstractSessionTest extends BaseTestSupport {
 
     @Test
     void readIdentBadLineEnding() throws Exception {
-        assertThrows(StreamCorruptedException.class, () -> {
-            Buffer buf = new ByteArrayBuffer("SSH-2.0-software\ra".getBytes(StandardCharsets.UTF_8));
-            String ident = readIdentification(session, buf);
-            fail("Unexpected success: " + ident);
-        });
+        Buffer buf = new ByteArrayBuffer("SSH-2.0-software\ra".getBytes(StandardCharsets.UTF_8));
+        assertThrows(StreamCorruptedException.class, () -> readIdentification(session, buf));
     }
 
     @Test
     void readIdentLongLine() throws Exception {
-        assertThrows(StreamCorruptedException.class, () -> {
-            StringBuilder sb = new StringBuilder(SessionContext.MAX_VERSION_LINE_LENGTH + Integer.SIZE);
-            sb.append("SSH-2.0-software");
-            do {
-                sb.append("01234567890123456789012345678901234567890123456789");
-            } while (sb.length() < SessionContext.MAX_VERSION_LINE_LENGTH);
+        StringBuilder sb = new StringBuilder(SessionContext.MAX_VERSION_LINE_LENGTH + Integer.SIZE);
+        sb.append("SSH-2.0-software");
+        do {
+            sb.append("01234567890123456789012345678901234567890123456789");
+        } while (sb.length() < SessionContext.MAX_VERSION_LINE_LENGTH);
 
-            Buffer buf = new ByteArrayBuffer(sb.toString().getBytes(StandardCharsets.UTF_8));
-            String ident = readIdentification(session, buf);
-            fail("Unexpected success: " + ident);
-        });
+        Buffer buf = new ByteArrayBuffer(sb.toString().getBytes(StandardCharsets.UTF_8));
+        assertThrows(StreamCorruptedException.class, () -> readIdentification(session, buf));
     }
 
     @Test
     void readIdentWithNullChar() throws Exception {
-        assertThrows(StreamCorruptedException.class, () -> {
-            String id = "SSH-2.0" + '\0' + "-software\r\n";
-            Buffer buf = new ByteArrayBuffer(id.getBytes(StandardCharsets.UTF_8));
-            String ident = readIdentification(session, buf);
-            fail("Unexpected success: " + ident);
-        });
+        String id = "SSH-2.0" + '\0' + "-software\r\n";
+        Buffer buf = new ByteArrayBuffer(id.getBytes(StandardCharsets.UTF_8));
+        assertThrows(StreamCorruptedException.class, () -> readIdentification(session, buf));
     }
 
     @Test
     void readIdentLongHeader() throws Exception {
-        assertThrows(StreamCorruptedException.class, () -> {
-            int maxIdentSize = CoreModuleProperties.MAX_IDENTIFICATION_SIZE.getRequiredDefault();
-            StringBuilder sb = new StringBuilder(maxIdentSize + Integer.SIZE);
-            do {
-                sb.append("01234567890123456789012345678901234567890123456789\r\n");
-            } while (sb.length() < maxIdentSize);
-            sb.append("SSH-2.0-software\r\n");
+        int maxIdentSize = CoreModuleProperties.MAX_IDENTIFICATION_SIZE.getRequiredDefault();
+        StringBuilder sb = new StringBuilder(maxIdentSize + Integer.SIZE);
+        do {
+            sb.append("01234567890123456789012345678901234567890123456789\r\n");
+        } while (sb.length() < maxIdentSize);
+        sb.append("SSH-2.0-software\r\n");
 
-            Buffer buf = new ByteArrayBuffer(sb.toString().getBytes(StandardCharsets.UTF_8));
-            String ident = readIdentification(session, buf);
-            fail("Unexpected success: " + ident);
-        });
+        Buffer buf = new ByteArrayBuffer(sb.toString().getBytes(StandardCharsets.UTF_8));
+        assertThrows(StreamCorruptedException.class, () -> readIdentification(session, buf));
     }
 
     // see SSHD-619

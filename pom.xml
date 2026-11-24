@@ -22,7 +22,7 @@
     <parent>
         <groupId>org.apache</groupId>
         <artifactId>apache</artifactId>
-        <version>37</version>
+        <version>40</version>
     </parent>
 
     <groupId>org.apache.sshd</groupId>
@@ -97,7 +97,7 @@
         <ant.build.javac.target>${javac.target}</ant.build.javac.target>
 
         <groovy.version>4.0.17</groovy.version>
-        <bouncycastle.version>1.86</bouncycastle.version>
+        <bouncycastle.version>1.87</bouncycastle.version>
             <!-- NOTE: upgrading slf4j beyond this version causes
 
             Execution verify-style of goal org.apache.maven.plugins:maven-checkstyle-plugin:3.1.2:check failed.: NullPointerException
@@ -680,48 +680,47 @@
                     <artifactId>apache-rat-plugin</artifactId>
                     <configuration>
                         <consoleOutput>true</consoleOutput>
-                        <excludes>
-                            <exclude>.asf.yaml</exclude>
-                            <exclude>*.md</exclude>
-                            <exclude>.github/**</exclude>
-                            <exclude>docs/**</exclude>
-                            <exclude>sshd-sources/**</exclude>
-                            <exclude>src/test/resources/**</exclude>
-                            <exclude>src/main/resources/org/apache/sshd/benchmarks/**</exclude>
-                            <exclude>src/main/java/org/apache/sshd/benchmarks/**/*.md</exclude>
-                            <exclude>**/stty-output-*.txt</exclude>
-                            <exclude>**/target/**</exclude>
+                        <inputExcludes>
+                            <inputExclude>.asf.yaml</inputExclude>
+                            <inputExclude>**/*.md</inputExclude>
+                            <inputExclude>.github/**</inputExclude>
+                            <inputExclude>docs/**</inputExclude>
+                            <inputExclude>sshd-sources/**</inputExclude>
+                            <inputExclude>**/src/test/resources/**</inputExclude>
+                            <inputExclude>**/src/main/resources/org/apache/sshd/benchmarks/**</inputExclude>
+                            <inputExclude>**/stty-output-*.txt</inputExclude>
+                            <inputExclude>**/target/**</inputExclude>
                             <!-- formatter plugin cache folder -->
-                            <exclude>**/.cache/**</exclude>
-                            <exclude>*checkstyle*</exclude>
-                            <exclude>*findbugs*</exclude>
-                            <exclude>*suppressions*</exclude>
-                            <exclude>**/big-msg.txt</exclude>
+                            <inputExclude>**/.cache/**</inputExclude>
+                            <inputExclude>*checkstyle*</inputExclude>
+                            <inputExclude>*findbugs*</inputExclude>
+                            <inputExclude>*suppressions*</inputExclude>
+                            <inputExclude>**/big-msg.txt</inputExclude>
                             <!-- Special files imported from another project that we want to keep as-is -->
-                            <exclude>**/BCrypt.java</exclude>
-                            <exclude>LICENSE*</exclude>
-                            <exclude>NOTICE*</exclude>
-                            <exclude>security.txt</exclude>
+                            <inputExclude>**/BCrypt.java</inputExclude>
+                            <inputExclude>LICENSE*</inputExclude>
+                            <inputExclude>NOTICE*</inputExclude>
+                            <inputExclude>security.txt</inputExclude>
                                 <!-- IDE files -->
-                            <exclude>*pmd*</exclude>
-                            <exclude>*.ser</exclude>
-                            <exclude>*.iml</exclude>
-                            <exclude>.metadata/**</exclude>
-                            <exclude>.recommenders/**</exclude>
-                            <exclude>RemoteSystemsTempFiles/**</exclude>
-                            <exclude>**/licenses/*.txt</exclude>
-                            <exclude>.project</exclude>
-                            <exclude>.classpath</exclude>
-                            <exclude>.springBeans</exclude>
-                            <exclude>.pydevproject</exclude>
-                            <exclude>*.pyc</exclude>
-                            <exclude>.settings/**</exclude>
-                            <exclude>.repository/**</exclude>
-                            <exclude>.gitignore</exclude>
-                            <exclude>.gitattributes</exclude>
-                            <exclude>.git/**</exclude>
-                            <exclude>.attach_pid*</exclude>
-                        </excludes>
+                            <inputExclude>*pmd*</inputExclude>
+                            <inputExclude>*.ser</inputExclude>
+                            <inputExclude>*.iml</inputExclude>
+                            <inputExclude>.metadata/**</inputExclude>
+                            <inputExclude>.recommenders/**</inputExclude>
+                            <inputExclude>RemoteSystemsTempFiles/**</inputExclude>
+                            <inputExclude>**/licenses/*.txt</inputExclude>
+                            <inputExclude>.project</inputExclude>
+                            <inputExclude>.classpath</inputExclude>
+                            <inputExclude>.springBeans</inputExclude>
+                            <inputExclude>.pydevproject</inputExclude>
+                            <inputExclude>*.pyc</inputExclude>
+                            <inputExclude>.settings/**</inputExclude>
+                            <inputExclude>.repository/**</inputExclude>
+                            <inputExclude>.gitignore</inputExclude>
+                            <inputExclude>.gitattributes</inputExclude>
+                            <inputExclude>.git/**</inputExclude>
+                            <inputExclude>.attach_pid*</inputExclude>
+                        </inputExcludes>
                     </configuration>
                 </plugin>
                 <plugin>
@@ -760,11 +759,6 @@
                             <groupId>org.codehaus.plexus</groupId>
                             <artifactId>plexus-archiver</artifactId>
                             <version>${plexus.archiver.version}</version>
-                        </dependency>
-                        <dependency>
-                            <groupId>commons-io</groupId>
-                            <artifactId>commons-io</artifactId>
-                            <version>2.21.0</version>
                         </dependency>
                     </dependencies>
                 </plugin>

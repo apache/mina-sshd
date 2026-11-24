@@ -42,11 +42,12 @@
     <rule ref="category/java/codestyle.xml/ExtendsObject" />
     <rule ref="category/java/codestyle.xml/BooleanGetMethodName" />
 
-    <rule ref="category/java/design.xml/AvoidDeeplyNestedIfStmts">
+    <!-- This duplicates checkstyle:NestedIfDepth -->
+    <!-- <rule ref="category/java/design.xml/AvoidDeeplyNestedIfStmts">
         <properties>
             <property name="problemDepth" value="5"/>
         </properties>
-    </rule>
+    </rule> -->
 
     <rule ref="category/java/multithreading.xml/UseNotifyAllInsteadOfNotify" />
     <rule ref="category/java/documentation.xml/UncommentedEmptyMethodBody" />

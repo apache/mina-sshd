@@ -38,6 +38,8 @@ public class RootedFileSystem extends BaseFileSystem<RootedPath> {
     private final Path rootPath;
     private final FileSystem rootFs;
 
+    private volatile Path canonicalRoot;
+
     public RootedFileSystem(RootedFileSystemProvider fileSystemProvider, Path root, Map<String, ?> env) {
         super(fileSystemProvider);
         this.rootPath = Objects.requireNonNull(root, "No root path");
@@ -50,6 +52,20 @@ public class RootedFileSystem extends BaseFileSystem<RootedPath> {
 
     public Path getRoot() {
         return rootPath;
+    }
+
+    public Path getCanonicalRoot() throws IOException {
+        Path result = canonicalRoot;
+        if (result == null) {
+            synchronized (this) {
+                result = canonicalRoot;
+                if (result == null) {
+                    result = getRoot().toRealPath();
+                    canonicalRoot = result;
+                }
+            }
+        }
+        return result;
     }
 
     @Override
@@ -96,7 +112,7 @@ public class RootedFileSystem extends BaseFileSystem<RootedPath> {
 
     @Override
     protected boolean hostFsHasWindowsSeparator() {
-        return "\\".equals(getRoot().getFileSystem().getSeparator());
+        return "\\".equals(rootFs.getSeparator());
     }
 
     @Override

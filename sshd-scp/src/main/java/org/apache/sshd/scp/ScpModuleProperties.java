@@ -18,11 +18,13 @@
  */
 package org.apache.sshd.scp;
 
+import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 import org.apache.sshd.common.Property;
+import org.apache.sshd.common.util.ValidateUtils;
 
 /**
  * Configurable properties for sshd-scp.
@@ -95,6 +97,24 @@ public final class ScpModuleProperties {
      */
     public static final Property<Charset> SHELL_NAME_DECODING_CHARSET
             = Property.charset("scp-shell-name-decoding-charset", StandardCharsets.UTF_8);
+
+    /**
+     * Minimum value for {@link #SHELL_MAX_COMMAND_LENGTH}.
+     */
+    public static final int SHELL_MIN_COMMAND_LENGTH = 1024;
+
+    /**
+     * Default value for {@link #SHELL_MAX_COMMAND_LENGTH}.
+     */
+    public static final int DEFAULT_MAX_COMMAND_LENGTH = 32 * 1024;
+
+    /**
+     * Maximum length of a command in {@code ScpShell}. If a client sends longer commands, an {@link IOException} will
+     * be thrown.
+     */
+    public static final Property<Integer> SHELL_MAX_COMMAND_LENGTH = Property.validating(
+            Property.integer("scp-shell-max-command-length", DEFAULT_MAX_COMMAND_LENGTH),
+            val -> ValidateUtils.checkTrue(val >= SHELL_MIN_COMMAND_LENGTH, null));
 
     private ScpModuleProperties() {
         throw new UnsupportedOperationException("No instance");

@@ -725,7 +725,7 @@ public abstract class AbstractSftpSubsystemHelper
         String handle;
 
         try {
-            Path p = resolveNormalizedLocation(path);
+            Path p = resolveFile(path);
             if (log.isDebugEnabled()) {
                 log.debug("doOpenDir({})[id={}] SSH_FXP_OPENDIR (path={})[{}]",
                         getServerSession(), id, path, p);

@@ -42,6 +42,7 @@ import org.apache.sshd.client.future.OpenFuture;
 import org.apache.sshd.common.Closeable;
 import org.apache.sshd.common.FactoryManager;
 import org.apache.sshd.common.SshConstants;
+import org.apache.sshd.common.SshException;
 import org.apache.sshd.common.channel.Channel;
 import org.apache.sshd.common.channel.ChannelFactory;
 import org.apache.sshd.common.channel.ChannelListener;
@@ -449,6 +450,13 @@ public abstract class AbstractConnectionService
 
     @Override
     public void process(int cmd, Buffer buffer) throws Exception {
+        if (cmd < SshConstants.SSH_MSG_GLOBAL_REQUEST) {
+            // Oops. Something went wrong; we're not supposed to get such a message here at all. A user auth message
+            // came in after the user was already authenticated?
+            log.error("process({}) received non-connection command {}", getSession(), SshConstants.getCommandMessageName(cmd));
+            throw new SshException(SshConstants.SSH2_DISCONNECT_PROTOCOL_ERROR,
+                    "Illegal command received in connection service");
+        }
         switch (cmd) {
             case SshConstants.SSH_MSG_CHANNEL_OPEN:
                 channelOpen(buffer);

@@ -868,76 +868,109 @@ public abstract class SessionHelper extends AbstractKexFactoryManager implements
      * @throws Exception if malformed identification found
      */
     protected List<String> doReadIdentification(Buffer buffer, boolean server) throws Exception {
+        // See RFC 4253, section 4.2.
+        //
+        // On a server, no preamble is accepted. Clients must only send the identification. Fail fast if the data
+        // does not start with "SSH-".
+        //
+        // The 255-character limit and "no NUL characters" applies only to the identification string, not to preamble
+        // lines. Only a client accepts preamble lines.
+        //
+        // CR-LF handling is relaxed; we accept also plain LF only. Lone CRs (CR not followed by LF) are not accepted.
         int maxIdentSize = CoreModuleProperties.MAX_IDENTIFICATION_SIZE.getRequired(this);
-        List<String> ident = null;
-        int rpos = buffer.rpos();
-        boolean debugEnabled = log.isDebugEnabled();
-        for (byte[] data = new byte[SessionContext.MAX_VERSION_LINE_LENGTH];;) {
-            int pos = 0; // start accumulating line from scratch
-            for (boolean needLf = false;;) {
-                if (buffer.available() == 0) {
-                    // Need more data, so undo reading and return null
-                    buffer.rpos(rpos);
-                    return null;
-                }
-
-                byte b = buffer.getByte();
-                /*
-                 * According to RFC 4253 section 4.2:
-                 *
-                 * "The null character MUST NOT be sent"
-                 */
-                if (b == 0) {
-                    throw new StreamCorruptedException("Incorrect identification (null characters not allowed) - "
-                                                       + " at line " + (GenericUtils.size(ident) + 1) + " character #"
-                                                       + (pos + 1)
-                                                       + " after '" + new String(data, 0, pos, StandardCharsets.UTF_8) + "'");
-                }
-                if (b == '\r') {
-                    needLf = true;
-                    continue;
-                }
-
-                if (b == '\n') {
+        int current = buffer.rpos();
+        int end = current + buffer.available();
+        if (current >= end) {
+            return null;
+        }
+        byte[] raw = buffer.array();
+        List<String> ident = new ArrayList<>();
+        int start = current;
+        boolean hasNul = false;
+        boolean isIdentLine = false;
+        boolean expectLf = false;
+        int prefixLength = -1;
+        for (int i = current; i < end; i++) {
+            int uByte = raw[i] & 0xFF;
+            if (expectLf && uByte != '\n') {
+                throw new StreamCorruptedException("CR not followed by LF");
+            }
+            expectLf = false;
+            switch (uByte) {
+                case 0:
+                    if (server) {
+                        throw new StreamCorruptedException("Nul characters not allowed in identification");
+                    }
+                    hasNul = true;
                     break;
+                case ' ':
+                    if (isIdentLine && prefixLength < 0) {
+                        prefixLength = i - start + 1;
+                    }
+                    break;
+                case '\r':
+                    expectLf = true;
+                    break;
+                case '\n':
+                    int eol = 1;
+                    if (i > start && raw[i - 1] == '\r') {
+                        eol++;
+                    }
+                    String line = new String(raw, start, i + 1 - eol - start, StandardCharsets.UTF_8);
+                    start = i + 1;
+                    if (log.isDebugEnabled()) {
+                        log.debug("doReadIdentification({}) line: {}", this, line);
+                    }
+                    signalReadPeerIdentificationLine(line, ident);
+                    ident.add(line);
+                    if (isIdentLine) {
+                        if (hasNul) {
+                            throw new StreamCorruptedException("Nul characters not allowed in identification");
+                        }
+                        if (line.length() + eol > 255) {
+                            throw new StreamCorruptedException("Identification too long");
+                        }
+                        buffer.rpos(start); // Is after the terminating LF
+                        return ident;
+                    }
+                    if (server) {
+                        throw new StreamCorruptedException("Client must not send preamble; identification expected");
+                    }
+                    hasNul = false;
+                    break;
+                default:
+                    break;
+            }
+            if (i - current + 1 >= maxIdentSize) {
+                String msg = "No identification received in " + maxIdentSize + " bytes";
+                if (log.isDebugEnabled()) {
+                    log.debug("doReadIdentification({}): {}", this, msg);
                 }
-
-                if (needLf) {
-                    throw new StreamCorruptedException("Incorrect identification (bad line ending) "
-                                                       + " at line " + (GenericUtils.size(ident) + 1)
-                                                       + ": " + new String(data, 0, pos, StandardCharsets.UTF_8));
+                throw new StreamCorruptedException(msg);
+            }
+            if (!isIdentLine && i - start + 1 == 4) {
+                String prefix = new String(raw, start, i - start + 1, StandardCharsets.US_ASCII);
+                isIdentLine = "SSH-".equals(prefix);
+                if (server && !isIdentLine) {
+                    // Clients are not supposed to send preambles
+                    throw new StreamCorruptedException("Invalid client identification, must start with \"SSH-\"");
                 }
-
-                if (pos >= data.length) {
-                    throw new StreamCorruptedException("Incorrect identification (line too long): "
-                                                       + " at line " + (GenericUtils.size(ident) + 1)
-                                                       + ": " + new String(data, 0, pos, StandardCharsets.UTF_8));
+            }
+            if (isIdentLine) {
+                int maxLength = (prefixLength < 0) ? 255 : (prefixLength + 4 * (255 - prefixLength));
+                // The comment may contain UTF-8 (only the "protoversion" and "softwareversion" are required to be
+                // US_ASCII by RFC 4253). The maximum length of a single character encoded in UTF-8 is 4 bytes.
+                if (i - start + 1 >= maxLength) {
+                    if (log.isDebugEnabled()) {
+                        String soFar = new String(raw, start, i - start + 1, StandardCharsets.UTF_8);
+                        log.debug("doReadIdentification({}) identification too long, still no LF after: {}", this, soFar);
+                    }
+                    throw new StreamCorruptedException("Identification too long");
                 }
-
-                data[pos++] = b;
-            }
-
-            String str = new String(data, 0, pos, StandardCharsets.UTF_8);
-            if (debugEnabled) {
-                log.debug("doReadIdentification({}) line='{}'", this, str);
-            }
-
-            if (ident == null) {
-                ident = new ArrayList<>();
-            }
-
-            signalReadPeerIdentificationLine(str, ident);
-            ident.add(str);
-
-            // if this is a server then only one line is expected from the client
-            if (server || str.startsWith("SSH-")) {
-                return ident;
-            }
-
-            if (buffer.rpos() > maxIdentSize) {
-                throw new StreamCorruptedException("Incorrect identification (too many header lines): size > " + maxIdentSize);
             }
         }
+        // Need more data
+        return null;
     }
 
     protected String resolveSessionKexProposal(String hostKeyTypes) throws IOException {
