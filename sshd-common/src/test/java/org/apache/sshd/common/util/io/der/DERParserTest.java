@@ -51,10 +51,29 @@ class DERParserTest extends JUnitTestSupport {
         }
 
         try (DERParser parser = new DERParser(baos.toByteArray())) {
+            assertThrows(StreamCorruptedException.class, parser::readLength);
+        }
+    }
+
+    @Test
+    void failOnNonMinimumLength() throws IOException {
+        byte[] input = { (byte) 0x82, 0x03, 0x45 };
+        try (DERParser parser = new DERParser(input)) {
             int len = parser.readLength();
-            fail("Unexpected success: len=" + len);
-        } catch (StreamCorruptedException e) {
-            // expected ignored
+            assertEquals(0x0345, len);
+        }
+        input = new byte[] { (byte) 0x83, 0, 0x03, 0x45 };
+        try (DERParser parser = new DERParser(input)) {
+            assertThrows(StreamCorruptedException.class, parser::readLength);
+        }
+        input = new byte[] { 0x03 };
+        try (DERParser parser = new DERParser(input)) {
+            int len = parser.readLength();
+            assertEquals(0x03, len);
+        }
+        input = new byte[] { (byte) 0x81, 0x03 };
+        try (DERParser parser = new DERParser(input)) {
+            assertThrows(StreamCorruptedException.class, parser::readLength);
         }
     }
 

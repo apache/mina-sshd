@@ -233,7 +233,7 @@ public class RootedFileSystemProvider extends FileSystemProvider {
 
     @Override
     public void createDirectory(Path dir, FileAttribute<?>... attrs) throws IOException {
-        RootedPath d = Helpers.sanitizeTrailing(Helpers.rooted(dir).toAbsolutePath());
+        RootedPath d = Helpers.rooted(dir).toAbsolutePath();
         Path r;
         try {
             r = append(unroot(d.getParent()), d.getFileName());
@@ -848,7 +848,7 @@ public class RootedFileSystemProvider extends FileSystemProvider {
                     if (".".equals(last)) {
                         // Nothing to do, resolved is the result if it is a directory. Otherwise it's an invalid path.
                         if (Files.isDirectory(resolved)) {
-                            return resolved;
+                            return resolved.resolve(".");
                         }
                         throw new InvalidPathException(original.toString(), "Parent of . is not a directory");
                     } else if ("..".equals(last)) {
@@ -940,7 +940,7 @@ public class RootedFileSystemProvider extends FileSystemProvider {
         StringBuilder ret = new StringBuilder();
         for (int partNum = root.getNameCount(); partNum < toFix.getNameCount(); partNum++) {
             ret.append(rootedPath.getFileSystem().getSeparator());
-            ret.append(toFix.getName(partNum++));
+            ret.append(toFix.getName(partNum));
         }
         return ret.toString();
     }
@@ -993,7 +993,7 @@ public class RootedFileSystemProvider extends FileSystemProvider {
                     // /foo/bar/non_existing/.. would be /foo/bar and exist anyway.
                     // /foo/bar/non_existing/still_non_existing/.. would be /foo/bar/non_existing, but we simply forbid
                     // this.
-                    throw new AccessDeniedException(path.toString(), null, "File name must contain trailing ..");
+                    throw new AccessDeniedException(path.toString(), null, "File name must not contain trailing ..");
                 } else {
                     break;
                 }

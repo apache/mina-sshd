@@ -212,7 +212,8 @@ public interface SftpFileSystemAccessor {
         /*
          * According to https://tools.ietf.org/html/draft-ietf-secsh-filexfer-13#page-33
          *
-         * The 'attrs' field is ignored if an existing file is opened.
+         * The 'attrs' field is ignored if an existing file is opened. Note: this is not really needed;
+         * FileChannel.open() will apply the attributes only if a new file is created.
          */
         if (Files.exists(file)) {
             attrs = IoUtils.EMPTY_FILE_ATTRIBUTES;

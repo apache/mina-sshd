@@ -29,6 +29,7 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystem;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
@@ -113,6 +114,18 @@ class RootedFileSystemProviderTest extends AssertableFile {
                 String.format("Unexpected success in creating directory %s", parent));
     }
 
+    @Test
+    void mkdirWithSlashDot() throws Exception {
+        Assumptions.assumeFalse(OsUtils.isWin32(), SKIP_ON_WINDOWS);
+
+        String parent = getCurrentTestName() + "/.";
+        try {
+            assertThrows(NoSuchFileException.class, () -> fileHelper.createDirectory(fileSystem.getPath(parent)));
+        } finally {
+            Files.deleteIfExists(fileSystem.getPath(getCurrentTestName()));
+        }
+    }
+
     /* rmdir */
     @Test
     void rmdir() throws IOException {
@@ -123,10 +136,21 @@ class RootedFileSystemProviderTest extends AssertableFile {
 
     @Test
     void rmdirInvalid() throws IOException {
-        assertThrows(NoSuchFileException.class, () -> {
-            Path deleted = fileHelper.deleteDirectory(fileSystem.getPath(DOESNT_EXIST + getCurrentTestName()));
-            fail(String.format("Unexpected success in removing directory %s", deleted.toString()));
-        });
+        assertThrows(NoSuchFileException.class,
+                () -> fileHelper.deleteDirectory(fileSystem.getPath(DOESNT_EXIST + getCurrentTestName())));
+    }
+
+    @Test
+    void rmdirSlashDot() throws IOException {
+        Assumptions.assumeFalse(OsUtils.isWin32(), SKIP_ON_WINDOWS);
+        Path created = fileHelper.createDirectory(fileSystem.getPath(getCurrentTestName()));
+        try {
+            Path toDelete = fileSystem.getPath(getCurrentTestName() + "/.");
+            assertTrue(toDelete.toString().endsWith("/."));
+            assertThrows(FileSystemException.class, () -> fileHelper.deleteDirectory(toDelete));
+        } finally {
+            Files.deleteIfExists(created);
+        }
     }
 
     /* chdir */
@@ -289,10 +313,13 @@ class RootedFileSystemProviderTest extends AssertableFile {
         Assumptions.assumeFalse(OsUtils.isWin32(), SKIP_ON_WINDOWS);
 
         Path created = fileHelper.createFile(fileSystem.getPath(getCurrentTestName()));
-        String moved = DOESNT_EXIST + getCurrentTestName();
-        assertThrows(NoSuchFileException.class,
-                () -> fileHelper.moveFile(created, fileSystem.getPath(moved)),
-                String.format("Unexpected success in moving file to %s", moved));
+        try {
+            String moved = DOESNT_EXIST + getCurrentTestName();
+            assertThrows(NoSuchFileException.class, () -> fileHelper.moveFile(created, fileSystem.getPath(moved)),
+                    String.format("Unexpected success in moving file to %s", moved));
+        } finally {
+            Files.deleteIfExists(created);
+        }
     }
 
     /* link */
@@ -306,6 +333,30 @@ class RootedFileSystemProviderTest extends AssertableFile {
         } finally {
             Files.delete(link);
             Files.delete(existing);
+        }
+    }
+
+    @Test
+    void createDeepNonexistingSymLink() throws IOException {
+        Path link = fileSystem.getPath(getCurrentTestName() + "link");
+        Path file = fileSystem.getPath(getCurrentTestName(), "first", "second", "File.txt");
+        Path top = fileHelper.createDirectory(fileSystem.getPath(getCurrentTestName()));
+        Path first = top.resolve("first");
+        Path second = first.resolve("second");
+        try {
+            fileSystem.provider().createSymbolicLink(link, file);
+            assertTrue(Files.exists(link, LinkOption.NOFOLLOW_LINKS));
+            assertFalse(Files.exists(link));
+            fileHelper.createDirectory(first);
+            fileHelper.createDirectory(second);
+            fileHelper.createFile(file);
+            assertTrue(exists(link) && isReadable(link));
+        } finally {
+            Files.deleteIfExists(link);
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(second);
+            Files.deleteIfExists(first);
+            Files.deleteIfExists(top);
         }
     }
 
