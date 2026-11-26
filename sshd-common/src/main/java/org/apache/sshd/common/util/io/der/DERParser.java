@@ -28,6 +28,7 @@ import java.math.BigInteger;
 
 import org.apache.sshd.common.util.GenericUtils;
 import org.apache.sshd.common.util.NumberUtils;
+import org.apache.sshd.common.util.ValidateUtils;
 
 /**
  * A bare minimum DER parser - just enough to be able to decode signatures and private keys
@@ -119,11 +120,22 @@ public class DERParser extends FilterInputStream {
     }
 
     public ASN1Object readObject() throws IOException {
+        return readAsnObject(-1);
+    }
+
+    public ASN1Object readObject(int expectedTag) throws IOException {
+        ValidateUtils.checkTrue(expectedTag >= 0 && expectedTag <= 255, "Expected DER tag out of range");
+        return readAsnObject(expectedTag);
+    }
+
+    private ASN1Object readAsnObject(int expectedTag) throws IOException {
         int tag = read();
         if (tag == -1) {
             return null;
         }
-
+        if (expectedTag >= 0 && tag != expectedTag) {
+            throw new StreamCorruptedException("Expected DER tag " + expectedTag + " but got " + tag);
+        }
         ASN1Type objType = ASN1Type.fromDERValue(tag);
         if (objType == ASN1Type.NULL) {
             return new ASN1Object((byte) tag, 0, GenericUtils.EMPTY_BYTE_ARRAY);
@@ -156,4 +168,11 @@ public class DERParser extends FilterInputStream {
 
         return new BigInteger(value);
     }
+
+    public void requireEnd() throws IOException {
+        if (read() != -1) {
+            throw new StreamCorruptedException("Trailing DER data");
+        }
+    }
+
 }
