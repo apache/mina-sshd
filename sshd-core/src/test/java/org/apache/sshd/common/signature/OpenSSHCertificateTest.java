@@ -166,7 +166,8 @@ class OpenSSHCertificateTest extends BaseTestSupport {
             // in case client does not support cert, no exception should be thrown
             assertFalse(client.getSignatureFactories().contains(BuiltinSignatures.rsa_cert));
         } catch (SshException e) {
-            assertEquals(SshConstants.SSH2_DISCONNECT_KEY_EXCHANGE_FAILED, e.getDisconnectCode());
+            assertEquals(SshConstants.SSH2_DISCONNECT_KEY_EXCHANGE_FAILED, e.getDisconnectCode(),
+                    "Unexpected disconnect code " + e);
             assertTrue(e.getMessage().contains("principal"),
                     "Expected error about invalid principal, got: " + e.getMessage());
             thrown = true;
