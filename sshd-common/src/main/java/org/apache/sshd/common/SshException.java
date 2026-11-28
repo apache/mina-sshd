@@ -69,4 +69,9 @@ public class SshException extends IOException {
     public int getDisconnectCode() {
         return disconnectCode;
     }
+
+    @Override
+    public String toString() {
+        return super.toString() + "[code=" + getDisconnectCode() + ']';
+    }
 }
