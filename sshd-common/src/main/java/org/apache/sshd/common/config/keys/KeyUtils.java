@@ -926,7 +926,7 @@ public final class KeyUtils {
         return false; // either key is null or not of same class
     }
 
-    private static boolean compareMLDSAKeys(Key k1, Key k2) {
+    private static boolean compareMLDSAKeys(PublicKey k1, PublicKey k2) {
         if (k1 == k2) {
             return true;
         }
@@ -940,6 +940,24 @@ public final class KeyUtils {
         byte[] e1 = k1.getEncoded();
         byte[] e2 = k2.getEncoded();
         return (e1 != null) && (e2 != null) && MessageDigest.isEqual(e1, e2);
+    }
+
+    private static boolean compareMLDSAKeys(PrivateKey k1, PrivateKey k2) {
+        if (k1 == k2) {
+            return true;
+        }
+        try {
+            if (MLDSAUtils.getParameters(k1) != MLDSAUtils.getParameters(k2)) {
+                return false;
+            }
+            byte[] e1 = MLDSAUtils.getRawBytes(k1);
+            byte[] e2 = MLDSAUtils.getRawBytes(k2);
+            // It's possible here that one is the seed, and one is the expanded key. To really compare the keys, we'd
+            // have to expand the seed. How?
+            return (e1 != null) && (e2 != null) && MessageDigest.isEqual(e1, e2);
+        } catch (InvalidKeySpecException e) {
+            return false;
+        }
     }
 
     public static boolean compareRSAKeys(RSAPublicKey k1, RSAPublicKey k2) {

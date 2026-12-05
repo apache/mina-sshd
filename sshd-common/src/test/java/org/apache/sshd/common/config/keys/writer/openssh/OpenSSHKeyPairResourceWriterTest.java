@@ -44,6 +44,7 @@ import org.apache.sshd.common.config.keys.KeyUtils;
 import org.apache.sshd.common.config.keys.PublicKeyEntryResolver;
 import org.apache.sshd.common.util.io.output.SecureByteArrayOutputStream;
 import org.apache.sshd.common.util.io.resource.PathResource;
+import org.apache.sshd.common.util.security.MLDSAParameterSets;
 import org.apache.sshd.common.util.security.SecurityUtils;
 import org.apache.sshd.util.test.JUnitTestSupport;
 import org.junit.jupiter.api.MethodOrderer.MethodName;
@@ -67,7 +68,11 @@ class OpenSSHKeyPairResourceWriterTest extends JUnitTestSupport {
         if (SecurityUtils.isEDDSACurveSupported()) {
             result.add(new TestData(SecurityUtils.ED25519, -1));
         }
-
+        for (MLDSAParameterSets mldsa : MLDSAParameterSets.values()) {
+            if (SecurityUtils.isMLDSASupported(mldsa.getJceName())) {
+                result.add(new TestData(mldsa.getJceName(), -1));
+            }
+        }
         return result;
     }
 

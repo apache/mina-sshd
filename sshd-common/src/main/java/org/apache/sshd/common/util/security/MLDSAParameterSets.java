@@ -29,14 +29,18 @@ import java.util.List;
  */
 public enum MLDSAParameterSets {
     /** ML-DSA-44 parameters. */
-    ML_DSA_44("ML-DSA-44", "ssh-mldsa-44", 1312, 2420, 17),
+    ML_DSA_44("ML-DSA-44", "ssh-mldsa-44", 1312, 2420, 2560, 17),
     /** ML-DSA-65 parameters. */
-    ML_DSA_65("ML-DSA-65", "ssh-mldsa-65", 1952, 3309, 18),
+    ML_DSA_65("ML-DSA-65", "ssh-mldsa-65", 1952, 3309, 4032, 18),
     /** ML-DSA-87 parameters. */
-    ML_DSA_87("ML-DSA-87", "ssh-mldsa-87", 2592, 4627, 19);
+    ML_DSA_87("ML-DSA-87", "ssh-mldsa-87", 2592, 4627, 4896, 19);
 
     /** Maximum raw public key size in bytes. */
     public static final int MAX_PUBLIC_KEY_SIZE = 2592;
+
+    /** Size of a seed in bytes. */
+    public static final int SEED_SIZE = 32;
+
     /** SSH key type names for all parameter sets. */
     public static final List<String> SSH_NAMES = Collections.unmodifiableList(Arrays.asList(
             ML_DSA_44.getSshName(), ML_DSA_65.getSshName(), ML_DSA_87.getSshName()));
@@ -45,13 +49,15 @@ public enum MLDSAParameterSets {
     private final String sshName;
     private final int publicKeySize;
     private final int signatureSize;
+    private final int privateKeySize;
     private final int oid;
 
-    MLDSAParameterSets(String jceName, String sshName, int publicKeySize, int signatureSize, int oid) {
+    MLDSAParameterSets(String jceName, String sshName, int publicKeySize, int signatureSize, int privateKeySize, int oid) {
         this.jceName = jceName;
         this.sshName = sshName;
         this.publicKeySize = publicKeySize;
         this.signatureSize = signatureSize;
+        this.privateKeySize = privateKeySize;
         this.oid = oid;
     }
 
@@ -81,6 +87,13 @@ public enum MLDSAParameterSets {
      */
     public int getSignatureSize() {
         return signatureSize;
+    }
+
+    /**
+     * @return the raw private key size in bytes
+     */
+    public int getPrivateKeySize() {
+        return privateKeySize;
     }
 
     /**
@@ -115,6 +128,21 @@ public enum MLDSAParameterSets {
     public static MLDSAParameterSets fromJceName(String name) {
         for (MLDSAParameterSets params : values()) {
             if (params.jceName.equals(name)) {
+                return params;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Finds a parameter set by its last OID component.
+     *
+     * @param  oidLastArc the last component of the OID
+     * @return            the parameter set, or {@code null} if the OID is unknown
+     */
+    public static MLDSAParameterSets fromOid(int oidLastArc) {
+        for (MLDSAParameterSets params : values()) {
+            if (oidLastArc == params.oid) {
                 return params;
             }
         }

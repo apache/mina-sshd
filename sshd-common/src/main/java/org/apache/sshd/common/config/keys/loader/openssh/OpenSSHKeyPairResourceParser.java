@@ -59,7 +59,9 @@ import org.apache.sshd.common.util.GenericUtils;
 import org.apache.sshd.common.util.ValidateUtils;
 import org.apache.sshd.common.util.buffer.BufferUtils;
 import org.apache.sshd.common.util.io.IoUtils;
+import org.apache.sshd.common.util.security.MLDSAParameterSets;
 import org.apache.sshd.common.util.security.SecurityUtils;
+import org.apache.sshd.common.util.security.mldsa.MLDSAPrivateKeyEntryDecoder;
 
 /**
  * Basic support for <A HREF=
@@ -90,6 +92,15 @@ public class OpenSSHKeyPairResourceParser extends AbstractKeyPairResourceParser 
 
         if (SecurityUtils.isEDDSACurveSupported()) {
             registerPrivateKeyEntryDecoder(SecurityUtils.getOpenSSHEDDSAPrivateKeyEntryDecoder());
+        }
+        if (SecurityUtils.isMLDSASupported(MLDSAParameterSets.ML_DSA_44.getJceName())) {
+            registerPrivateKeyEntryDecoder(MLDSAPrivateKeyEntryDecoder.ML_DSA_44);
+        }
+        if (SecurityUtils.isMLDSASupported(MLDSAParameterSets.ML_DSA_65.getJceName())) {
+            registerPrivateKeyEntryDecoder(MLDSAPrivateKeyEntryDecoder.ML_DSA_65);
+        }
+        if (SecurityUtils.isMLDSASupported(MLDSAParameterSets.ML_DSA_87.getJceName())) {
+            registerPrivateKeyEntryDecoder(MLDSAPrivateKeyEntryDecoder.ML_DSA_87);
         }
     }
 

@@ -34,6 +34,7 @@ import org.apache.sshd.common.keyprovider.KeyPairProvider;
 import org.apache.sshd.common.keyprovider.KeyTypeIndicator;
 import org.apache.sshd.common.util.GenericUtils;
 import org.apache.sshd.common.util.ValidateUtils;
+import org.apache.sshd.common.util.security.MLDSAParameterSets;
 import org.apache.sshd.common.util.security.SecurityUtils;
 
 /**
@@ -48,6 +49,24 @@ public enum BuiltinIdentities implements Identity {
         @Override
         public boolean isSupported() {
             return SecurityUtils.isEDDSACurveSupported();
+        }
+    },
+    MLDSA_44(Constants.MLDSA44, MLDSAParameterSets.ML_DSA_44.getJceName(), MLDSAParameterSets.ML_DSA_44.getSshName()) {
+        @Override
+        public boolean isSupported() {
+            return SecurityUtils.isMLDSASupported(getAlgorithm()) && SecurityUtils.isMLDSASignatureSupported(getAlgorithm());
+        }
+    },
+    MLDSA_65(Constants.MLDSA65, MLDSAParameterSets.ML_DSA_65.getJceName(), MLDSAParameterSets.ML_DSA_65.getSshName()) {
+        @Override
+        public boolean isSupported() {
+            return SecurityUtils.isMLDSASupported(getAlgorithm()) && SecurityUtils.isMLDSASignatureSupported(getAlgorithm());
+        }
+    },
+    MLDSA_87(Constants.MLDSA87, MLDSAParameterSets.ML_DSA_87.getJceName(), MLDSAParameterSets.ML_DSA_87.getSshName()) {
+        @Override
+        public boolean isSupported() {
+            return SecurityUtils.isMLDSASupported(getAlgorithm()) && SecurityUtils.isMLDSASignatureSupported(getAlgorithm());
         }
     };
 
@@ -171,6 +190,9 @@ public enum BuiltinIdentities implements Identity {
         public static final String DSA = KeyUtils.DSS_ALGORITHM;
         public static final String ECDSA = "ECDSA";
         public static final String ED25519 = "ED25519";
+        public static final String MLDSA44 = "MLDSA44";
+        public static final String MLDSA65 = "MLDSA65";
+        public static final String MLDSA87 = "MLDSA87";
 
         private Constants() {
             throw new UnsupportedOperationException("No instance allowed");
