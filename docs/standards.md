@@ -32,6 +32,7 @@
 * [Secure Shell (SSH) Key Exchange Method Using Hybrid Streamlined NTRU Prime sntrup761 and X25519 with SHA-512: sntrup761x25519-sha512](https://www.ietf.org/archive/id/draft-josefsson-ntruprime-ssh-02.html)
 * [RFC 10042 - Post-Quantum/Traditional Hybrid Key Exchange with the Module-Lattice-Based Key-Encapsulation Mechanism for Use in SSH](https://www.rfc-editor.org/info/rfc10042/)
 * [Module-Lattice Key Exchange in SSH](https://datatracker.ietf.org/doc/html/draft-harrison-sshm-mlkem-02)
+* [SSH Support of ML-DSA](https://datatracker.ietf.org/doc/draft-sfluhrer-ssh-mldsa/08/)
 
 ### OpenSSH
 
@@ -118,14 +119,23 @@ Post-quantum pure key exchanges:
 
 ### Signatures/Keys
 
+Traditional signatures/keys:
+
 * ssh-dss, ssh-rsa, rsa-sha2-256, rsa-sha2-512, nistp256, nistp384, nistp521
 , ssh-ed25519, sk-ecdsa-sha2-nistp256@<!-- -->openssh.com, sk-ssh-ed25519@<!-- -->openssh.com
 , ssh-rsa-cert-v01@<!-- -->openssh.com, ssh-dss-cert-v01<!-- -->@openssh.com, ssh-ed25519-cert-v01@<!-- -->openssh.com
 , ecdsa-sha2-nistp256-cert-v01@<!-- -->openssh.com, ecdsa-sha2-nistp384-cert-v01<!-- -->@openssh.com
 , ecdsa-sha2-nistp521-cert-v01<!-- -->@openssh.com
-    * On Java versions before Java 15, ed25519 keys are supported if [Bouncy Castle](./dependencies.md#bouncy-castle) or the 
-      optional `net.i2p.crypto.eddsa` dependency are present. If both are present, `net.i2p.crypto.eddsa` is used. On Java >= 15,
-      ed25519 keys are supported using the JDK implementation.
+    * On Java versions before Java 15, ed25519 keys are supported if [Bouncy Castle](./dependencies.md#bouncy-castle) or the  optional `net.i2p.crypto.eddsa` dependency are present. If both are present, `net.i2p.crypto.eddsa` is used. On Java >= 15, ed25519 keys are supported using the JDK implementation.
+
+Post-quantum  pure signatures/keys:
+
+* ssh-mldsa-44, ssh-mldsa-65, ssh-mldsa-87 if [Bouncy Castle](./dependencies.md#bouncy-castle) is present or running on Java >= 24.
+    * Private key files written by Apache MINA SSHD in OpenSSH format may contain either the short 32-byte seed or the full expanded private key depending on the implementation used:
+        * Bouncy Castle: 32-byte seed.
+        * SUN provider on Java 24, 25, 26: full expanded key.
+        * SUN provider on Java >= 27: 32-byte seed by default, but that can be overridden by security property `jdk.mldsa.pkcs8.encoding`.
+    * Apache MINA SSHD reads either format. The OQS-OpenSSH fork only can read the form containing the full expanded key. (It also writes the full expanded key.)
 
 **Note:** The above list contains all the supported security settings in the code. However, in accordance with the latest recommendations
 the default client/server setup includes only the security settings that are currently considered safe to use. Users who wish to include

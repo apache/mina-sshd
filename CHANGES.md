@@ -71,5 +71,15 @@ Merges 2.20.1 into the 3.0.0 stream, bringing in two bug fixes; one a regression
 ## New Features
 
 * Pure ML-KEM key exchanges `mlkem512-sha256`, `mlkem768-sha256`, `mlkem1024-sha384` if Bouncy Castle is present or if running on Java >= 24.
-    * Implements IETF RFC draft [draft-harrison-sshm-mlkem-02](https://datatracker.ietf.org/doc/draft-harrison-sshm-mlkem/02/), "Module-Lattice Key Exchange in SSH"
+    * Implements IETF RFC draft [draft-harrison-sshm-mlkem-02](https://datatracker.ietf.org/doc/draft-harrison-sshm-mlkem/02/), "Module-Lattice Key Exchange in SSH".
 
+* [GH-928](https://github.com/apache/mina-sshd/issues/928) Pure ML-DSA signatures. Key and signature types `ssh-mldsa-44`, `ssh-mldsa-65`, and `ssh-mldsa-87` are supported if Bouncy Castle is present or if running on Java >= 24.
+    * Implements IETF RFC draft [draft-sfluhrer-ssh-mldsa-08](https://datatracker.ietf.org/doc/draft-sfluhrer-ssh-mldsa/08/), "SSH Support of ML-DSA".
+    * Private keys can be written in OpenSSH format. It depends on the key implementation whether the short 32-byte seed or the full expanded private key is written:
+        * Bouncy Castle keys do provide the 32-byte seed.
+        * SUN provider on Java 24, 25, 26: full expanded key.
+        * SUN provider on Java >= 27: 32-byte seed by default, but that can be overridden by security property `jdk.mldsa.pkcs8.encoding`.
+        * The experimental OQS-OpenSSH fork writes ML-DSA private keys with the full expanded key, and expects identity files to contain the full expanded key when reading. Identity files created by Apache MINA SSHD containing only the 32-byte seed cannot be read by OQS-OpenSSH.
+        * The JDK does not provide any method to get the raw key bytes (seed _or_ full expand key) from an ML-DSA `PrivateKey`. Apache MINA SSHD parses the PKCS#8 encoding of `PrivateKey.getEncoded()` and can only use whatever is contained therein.
+    * When reading private keys from identity files, either format is accepted (short 32-byte seed or fully expanded private key).
+    * The SSH agent protocol has not been amended for pure ML-DSA. This release of Apache MINA SSHD does not support ML-DSA keys with SSH agents.
