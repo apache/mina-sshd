@@ -131,6 +131,9 @@ public class BaseBuilder<T extends AbstractFactoryManager, S extends BaseBuilder
      */
     public static final List<BuiltinSignatures> DEFAULT_SIGNATURE_PREFERENCE = Collections.unmodifiableList(
             Arrays.asList(
+                    BuiltinSignatures.mldsa44,
+                    BuiltinSignatures.mldsa65,
+                    BuiltinSignatures.mldsa87,
                     BuiltinSignatures.nistp256_cert,
                     BuiltinSignatures.nistp384_cert,
                     BuiltinSignatures.nistp521_cert,
