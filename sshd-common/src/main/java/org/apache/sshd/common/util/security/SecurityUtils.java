@@ -188,7 +188,6 @@ public final class SecurityUtils {
 
     private static final AtomicReference<Boolean> EDDSA_SUPPORT_PRESENT = new AtomicReference<>();
     private static final Map<String, Boolean> MLDSA_SUPPORT_PRESENT = new ConcurrentHashMap<>();
-    private static final Map<String, Boolean> MLDSA_SIGNATURE_SUPPORT_PRESENT = new ConcurrentHashMap<>();
 
     private SecurityUtils() {
         throw new UnsupportedOperationException("No instance");
@@ -200,7 +199,7 @@ public final class SecurityUtils {
                 SunSecurityProviderRegistrar::new);
         result.put("org.apache.sshd.common.util.security.SunJCESecurityProviderRegistrar",
                 SunJCESecurityProviderRegistrar::new);
-        result.put("org.apache.sshd.common.util.security.SunECSecurityProviderRegistrar", //
+        result.put("org.apache.sshd.common.util.security.SunECSecurityProviderRegistrar",
                 SunECSecurityProviderRegistrar::new);
         result.put("org.apache.sshd.common.util.security.eddsa.EdDSASecurityProviderRegistrar",
                 EdDSASecurityProviderRegistrar::new);
@@ -594,7 +593,8 @@ public final class SecurityUtils {
     ///////////////////////////// ML-DSA key support ///////////////////////////////
 
     /**
-     * Checks whether a key factory and key pair generator are available for an ML-DSA parameter set.
+     * Checks whether the security services are available for an ML-DSA parameter set. (Key factory, keypair generator,
+     * and signature.)
      *
      * @param  algorithm The JCA name of an ML-DSA parameter set
      * @return           {@code false} for an unknown name or unavailable key services
@@ -609,26 +609,6 @@ public final class SecurityUtils {
             try {
                 getKeyFactory(name);
                 getKeyPairGenerator(name);
-                return Boolean.TRUE;
-            } catch (GeneralSecurityException e) {
-                return Boolean.FALSE;
-            }
-        });
-    }
-
-    /**
-     * Checks whether the key services and a {@link Signature} are available for an ML-DSA parameter set.
-     *
-     * @param  algorithm The JCA name of an ML-DSA parameter set
-     * @return           {@code false} for an unknown name or unavailable services
-     */
-    public static boolean isMLDSASignatureSupported(String algorithm) {
-        MLDSAParameterSets variant = MLDSAParameterSets.fromJceName(algorithm);
-        if (variant == null || !isMLDSASupported(algorithm)) {
-            return false;
-        }
-        return MLDSA_SIGNATURE_SUPPORT_PRESENT.computeIfAbsent(variant.getJceName(), name -> {
-            try {
                 getSignature(name);
                 return Boolean.TRUE;
             } catch (GeneralSecurityException e) {

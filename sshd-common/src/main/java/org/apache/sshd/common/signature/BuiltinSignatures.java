@@ -238,7 +238,7 @@ public enum BuiltinSignatures implements SignatureFactory {
 
         @Override
         public boolean isSupported() {
-            return SecurityUtils.isMLDSASignatureSupported(MLDSAParameterSets.ML_DSA_44.getJceName());
+            return SecurityUtils.isMLDSASupported(MLDSAParameterSets.ML_DSA_44.getJceName());
         }
     },
     mldsa65(KeyPairProvider.SSH_MLDSA_65) {
@@ -249,7 +249,7 @@ public enum BuiltinSignatures implements SignatureFactory {
 
         @Override
         public boolean isSupported() {
-            return SecurityUtils.isMLDSASignatureSupported(MLDSAParameterSets.ML_DSA_65.getJceName());
+            return SecurityUtils.isMLDSASupported(MLDSAParameterSets.ML_DSA_65.getJceName());
         }
     },
     mldsa87(KeyPairProvider.SSH_MLDSA_87) {
@@ -260,7 +260,7 @@ public enum BuiltinSignatures implements SignatureFactory {
 
         @Override
         public boolean isSupported() {
-            return SecurityUtils.isMLDSASignatureSupported(MLDSAParameterSets.ML_DSA_87.getJceName());
+            return SecurityUtils.isMLDSASupported(MLDSAParameterSets.ML_DSA_87.getJceName());
         }
     };
 

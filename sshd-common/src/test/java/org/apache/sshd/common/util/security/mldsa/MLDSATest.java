@@ -227,7 +227,6 @@ class MLDSATest extends JUnitTestSupport {
             assertEquals(expectedProvider, generator.getProvider().getName());
             assertEquals(expectedProvider, signature.getProvider().getName());
         }
-        assertTrue(SecurityUtils.isMLDSASignatureSupported(params.getJceName()));
     }
 
     @Test

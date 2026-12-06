@@ -54,19 +54,19 @@ public enum BuiltinIdentities implements Identity {
     MLDSA_44(Constants.MLDSA44, MLDSAParameterSets.ML_DSA_44.getJceName(), MLDSAParameterSets.ML_DSA_44.getSshName()) {
         @Override
         public boolean isSupported() {
-            return SecurityUtils.isMLDSASupported(getAlgorithm()) && SecurityUtils.isMLDSASignatureSupported(getAlgorithm());
+            return SecurityUtils.isMLDSASupported(getAlgorithm());
         }
     },
     MLDSA_65(Constants.MLDSA65, MLDSAParameterSets.ML_DSA_65.getJceName(), MLDSAParameterSets.ML_DSA_65.getSshName()) {
         @Override
         public boolean isSupported() {
-            return SecurityUtils.isMLDSASupported(getAlgorithm()) && SecurityUtils.isMLDSASignatureSupported(getAlgorithm());
+            return SecurityUtils.isMLDSASupported(getAlgorithm());
         }
     },
     MLDSA_87(Constants.MLDSA87, MLDSAParameterSets.ML_DSA_87.getJceName(), MLDSAParameterSets.ML_DSA_87.getSshName()) {
         @Override
         public boolean isSupported() {
-            return SecurityUtils.isMLDSASupported(getAlgorithm()) && SecurityUtils.isMLDSASignatureSupported(getAlgorithm());
+            return SecurityUtils.isMLDSASupported(getAlgorithm());
         }
     };
 
