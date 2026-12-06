@@ -379,6 +379,14 @@ public abstract class AbstractServerSession extends AbstractSession implements S
     }
 
     @Override
+    public String getCurrentServiceName() {
+        if (currentService == null) {
+            return null;
+        }
+        return currentService.getName();
+    }
+
+    @Override
     protected String resolveAvailableSignaturesProposal(FactoryManager proposedManager)
             throws IOException, GeneralSecurityException {
         /*

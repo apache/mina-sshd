@@ -22,13 +22,18 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 
+import org.apache.sshd.common.ServiceFactory;
 import org.apache.sshd.common.SshConstants;
+import org.apache.sshd.common.io.AbstractIoWriteFuture;
 import org.apache.sshd.common.util.buffer.Buffer;
 import org.apache.sshd.common.util.buffer.ByteArrayBuffer;
+import org.apache.sshd.server.ServerFactoryManager;
+import org.apache.sshd.server.session.ServerConnectionServiceFactory;
 import org.apache.sshd.server.session.ServerSession;
 import org.apache.sshd.server.session.ServerUserAuthService;
 import org.junit.jupiter.api.Test;
@@ -283,11 +288,16 @@ public class ServerUserAuthServiceAsyncTest {
     }
 
     private static class Fixture {
+        private final ServerFactoryManager manager = mock(ServerFactoryManager.class);
+        private final List<ServiceFactory> serviceFactories = Collections.singletonList(new ServerConnectionServiceFactory());
         private final ServerSession session = mock(ServerSession.class);
         private final List<Buffer> packets = new ArrayList<>();
         private final TrackingService service;
 
         Fixture(UserAuthFactory... factories) throws Exception {
+            when(manager.getServiceFactories()).thenAnswer(m -> serviceFactories);
+            when(session.getFactoryManager()).thenReturn(manager);
+            when(session.getCurrentServiceName()).thenReturn("ssh-userauth");
             when(session.getProperties()).thenReturn(new HashMap<>());
             when(session.getUserAuthFactories()).thenReturn(Arrays.asList(factories));
             when(session.createBuffer(anyByte(), anyInt())).thenAnswer(invocation -> {
@@ -297,7 +307,7 @@ public class ServerUserAuthServiceAsyncTest {
             });
             when(session.writePacket(any(Buffer.class))).thenAnswer(invocation -> {
                 packets.add(invocation.getArgument(0));
-                return null;
+                return AbstractIoWriteFuture.fulfilled("id", Boolean.TRUE);
             });
             service = new TrackingService(session);
         }
