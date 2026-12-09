@@ -229,6 +229,15 @@ public class ClientUserAuthService extends AbstractCloseable implements Service,
     public void process(int cmd, Buffer buffer) throws Exception {
         ClientSession session = getClientSession();
         AuthFuture authFuture = authFutureHolder.get();
+        if (cmd <= SshConstants.SSH_MSG_USERAUTH_REQUEST || cmd >= SshConstants.SSH_MSG_GLOBAL_REQUEST) {
+            log.error("process({}) received non-authentication command {}", session, SshConstants.getCommandMessageName(cmd));
+            Exception e = new SshException(SshConstants.SSH2_DISCONNECT_PROTOCOL_ERROR,
+                    "Received non-authentication message in ClientUserAuthService");
+            if (authFuture != null) {
+                authFuture.setException(e);
+            }
+            throw e;
+        }
         boolean debugEnabled = log.isDebugEnabled();
         if (authFuture != null) {
             if (authFuture.isSuccess()) {

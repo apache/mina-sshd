@@ -159,10 +159,15 @@ public class ServerUserAuthService extends AbstractCloseable implements Service,
 
     @Override
     public synchronized void process(int cmd, Buffer buffer) throws Exception {
+        ServerSession session = getServerSession();
+        if (cmd < SshConstants.SSH_MSG_USERAUTH_REQUEST || cmd >= SshConstants.SSH_MSG_GLOBAL_REQUEST) {
+            log.error("process({}) received non-authentication command {}", session, SshConstants.getCommandMessageName(cmd));
+            throw new SshException(SshConstants.SSH2_DISCONNECT_PROTOCOL_ERROR,
+                    "Received non-authentication message in authentication service");
+        }
         // A new request or continuation supersedes any pending result, even on the same authenticator.
         pendingAuth = null;
         Boolean authed = Boolean.FALSE;
-        ServerSession session = getServerSession();
         boolean debugEnabled = log.isDebugEnabled();
 
         if (cmd == SshConstants.SSH_MSG_USERAUTH_REQUEST) {
