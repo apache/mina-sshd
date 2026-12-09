@@ -599,11 +599,11 @@ public abstract class AbstractSession extends SessionHelper {
                 failStrictKex(cmd);
                 break;
             case SshConstants.SSH_MSG_SERVICE_REQUEST:
-                failStrictKex(cmd);
+                failPreKex(cmd);
                 handleServiceRequest(buffer);
                 break;
             case SshConstants.SSH_MSG_SERVICE_ACCEPT:
-                failStrictKex(cmd);
+                failPreKex(cmd);
                 handleServiceAccept(buffer);
                 break;
             case SshConstants.SSH_MSG_KEXINIT:
@@ -613,11 +613,11 @@ public abstract class AbstractSession extends SessionHelper {
                 handleNewKeys(cmd, buffer);
                 break;
             case KexExtensions.SSH_MSG_EXT_INFO:
-                failStrictKex(cmd);
+                failPreKex(cmd);
                 handleKexExtension(cmd, buffer);
                 break;
             case KexExtensions.SSH_MSG_NEWCOMPRESS:
-                failStrictKex(cmd);
+                failPreKex(cmd);
                 handleNewCompression(cmd, buffer);
                 break;
             default:
@@ -634,7 +634,7 @@ public abstract class AbstractSession extends SessionHelper {
 
                     handleKexMessage(cmd, buffer);
                 } else {
-                    failStrictKex(cmd);
+                    failPreKex(cmd);
                     if (currentService.process(cmd, buffer)) {
                         resetIdleTimeout();
                     } else {
@@ -659,6 +659,13 @@ public abstract class AbstractSession extends SessionHelper {
         if (!initialKexDone && strictKex) {
             throw new SshException(SshConstants.SSH2_DISCONNECT_KEY_EXCHANGE_FAILED,
                     SshConstants.getCommandMessageName(cmd) + " not allowed during initial key exchange in strict KEX");
+        }
+    }
+
+    protected void failPreKex(int cmd) throws SshException {
+        if (!initialKexDone) {
+            throw new SshException(SshConstants.SSH2_DISCONNECT_KEY_EXCHANGE_FAILED,
+                    SshConstants.getCommandMessageName(cmd) + " not allowed before initial key exchange is done");
         }
     }
 
