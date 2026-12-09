@@ -411,7 +411,6 @@ public abstract class AbstractSession extends SessionHelper {
                 handleUnimplemented(buffer);
                 break;
             case SshConstants.SSH_MSG_DEBUG:
-                // Fail after handling -- by default a message will be logged, which might be helpful.
                 handleDebug(buffer);
                 break;
             case SshConstants.SSH_MSG_SERVICE_REQUEST:
