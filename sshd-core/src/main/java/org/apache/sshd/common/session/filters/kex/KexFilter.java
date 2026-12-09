@@ -1206,8 +1206,8 @@ public class KexFilter extends IoFilter {
                     handleKexMessage(state, message.getUByte(), message);
                 }
             } else {
-                if (state == KexState.INIT) {
-                    // The peer's KEX_INIT hasn't been received yet
+                if (state == KexState.INIT && initialKexDone) {
+                    // The peer's KEX_INIT hasn't been received yet. If it's not the initial KEX, pass on messages.
                     passOnBeforeKexInit(cmd, message);
                     return;
                 }
