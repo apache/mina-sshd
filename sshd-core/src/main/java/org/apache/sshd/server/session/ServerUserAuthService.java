@@ -42,8 +42,10 @@ import java.util.stream.Collectors;
 
 import org.apache.sshd.client.auth.keyboard.UserAuthKeyboardInteractive;
 import org.apache.sshd.client.auth.password.UserAuthPassword;
+import org.apache.sshd.common.FactoryManager;
 import org.apache.sshd.common.NamedResource;
 import org.apache.sshd.common.Service;
+import org.apache.sshd.common.ServiceFactory;
 import org.apache.sshd.common.SshConstants;
 import org.apache.sshd.common.SshException;
 import org.apache.sshd.common.config.keys.KeyRandomArt;
@@ -157,10 +159,15 @@ public class ServerUserAuthService extends AbstractCloseable implements Service,
 
     @Override
     public synchronized void process(int cmd, Buffer buffer) throws Exception {
+        ServerSession session = getServerSession();
+        if (cmd < SshConstants.SSH_MSG_USERAUTH_REQUEST || cmd >= SshConstants.SSH_MSG_GLOBAL_REQUEST) {
+            log.error("process({}) received non-authentication command {}", session, SshConstants.getCommandMessageName(cmd));
+            throw new SshException(SshConstants.SSH2_DISCONNECT_PROTOCOL_ERROR,
+                    "Received non-authentication message in authentication service");
+        }
         // A new request or continuation supersedes any pending result, even on the same authenticator.
         pendingAuth = null;
         Boolean authed = Boolean.FALSE;
-        ServerSession session = getServerSession();
         boolean debugEnabled = log.isDebugEnabled();
 
         if (cmd == SshConstants.SSH_MSG_USERAUTH_REQUEST) {
@@ -256,33 +263,39 @@ public class ServerUserAuthService extends AbstractCloseable implements Service,
             log.debug("handleUserAuthRequestMessage({}) Received SSH_MSG_USERAUTH_REQUEST user={}, service={}, method={}",
                     session, username, service, method);
         }
-
         if ((this.authUserName == null) || (this.authService == null)) {
+            // RFC 4252, section 5: "If the requested service is not available, the server MAY disconnect immediately or
+            // at any later time. Sending a proper disconnect message is RECOMMENDED. In any case, if the service does
+            // not exist, authentication MUST NOT be accepted."
+            //
+            // Since we do not allow changing the user name or service during authentication, check up front whether the
+            // service exists at all:
+            String currentService = getSession().getCurrentServiceName();
+            boolean wrongService = currentService == null || currentService.equals(service);
+            if (!wrongService) {
+                FactoryManager manager = getFactoryManager();
+                ServiceFactory serviceFactory = NamedResource.findByName(service, String::compareTo,
+                        manager.getServiceFactories());
+                wrongService = serviceFactory == null;
+            }
+            if (wrongService) {
+                boolean disconnected = disconnect(session, SshConstants.SSH2_DISCONNECT_SERVICE_NOT_AVAILABLE,
+                        "Service " + service + " unknown", username, service, method);
+                if (debugEnabled && !disconnected) {
+                    log.debug("handleUserAuthRequestMessage({}) ignore invalid service name: user={}, service={}", session,
+                            username, service);
+                }
+                return false;
+            }
             this.authUserName = username;
             this.authService = service;
         } else if (this.authUserName.equals(username) && this.authService.equals(service)) {
             nbAuthRequests++;
             if (nbAuthRequests > maxAuthRequests) {
-                boolean disconnectSession = true;
-                try {
-                    SessionDisconnectHandler handler = session.getSessionDisconnectHandler();
-                    disconnectSession = (handler == null)
-                            || (!handler.handleAuthCountDisconnectReason(
-                                    session, this, service, method, username, nbAuthRequests, maxAuthRequests));
-                } catch (IOException | RuntimeException e) {
-                    warn("handleUserAuthRequestMessage({}) failed ({}) to invoke disconnect handler due to"
-                         + " user={}/{}, service={}/{} - {}/{} auth requests: {}",
-                            session, e.getClass().getSimpleName(),
-                            this.authUserName, username, this.authService, service,
-                            nbAuthRequests, maxAuthRequests, e.getMessage(), e);
-                }
-
-                if (disconnectSession) {
-                    session.disconnect(SshConstants.SSH2_DISCONNECT_NO_MORE_AUTH_METHODS_AVAILABLE,
-                            "Too many authentication failures: " + nbAuthRequests);
+                if (disconnect(session, SshConstants.SSH2_DISCONNECT_NO_MORE_AUTH_METHODS_AVAILABLE,
+                        "Too many authentication failures: " + nbAuthRequests, username, service, method)) {
                     return false;
                 }
-
                 if (debugEnabled) {
                     log.debug(
                             "handleUserAuthRequestMessage({}) ignore mismatched authentication counts: user={}/{}, service={}/{}: {}/{}",
@@ -290,29 +303,15 @@ public class ServerUserAuthService extends AbstractCloseable implements Service,
                 }
             }
         } else {
-            boolean disconnectSession = true;
-            try {
-                SessionDisconnectHandler handler = session.getSessionDisconnectHandler();
-                disconnectSession = (handler == null)
-                        || (!handler.handleAuthParamsDisconnectReason(
-                                session, this, this.authUserName, username, this.authService, service));
-            } catch (IOException | RuntimeException e) {
-                warn("handleUserAuthRequestMessage({}) failed ({}) to invoke disconnect handler due to"
-                     + " user={}/{}, service={}/{} mismatched parameters: {}",
-                        session, e.getClass().getSimpleName(),
-                        this.authUserName, username, this.authService, service, e.getMessage(), e);
-            }
-
-            if (disconnectSession) {
-                session.disconnect(SshConstants.SSH2_DISCONNECT_ILLEGAL_USER_NAME,
-                        "Change of username or service is not allowed (" + this.authUserName + ", " + this.authService + ")"
-                                                                                   + " -> (" + username + ", " + service + ")");
-            } else {
-                if (debugEnabled) {
-                    log.debug(
-                            "handleUserAuthRequestMessage({}) ignore mismatched authentication parameters: user={}/{}, service={}/{}",
-                            session, this.authUserName, username, this.authService, service);
-                }
+            boolean disconnected = disconnect(
+                    session, SshConstants.SSH2_DISCONNECT_ILLEGAL_USER_NAME,
+                    "Change of username or service is not allowed (" + this.authUserName + ", " + this.authService + ")"
+                                                                             + " -> (" + username + ", " + service + ")",
+                    username, service, method);
+            if (debugEnabled && !disconnected) {
+                log.debug(
+                        "handleUserAuthRequestMessage({}) ignore mismatched authentication parameters: user={}/{}, service={}/{}",
+                        session, this.authUserName, username, this.authService, service);
             }
             return false;
         }
@@ -360,6 +359,34 @@ public class ServerUserAuthService extends AbstractCloseable implements Service,
         }
 
         return true;
+    }
+
+    private boolean disconnect(
+            ServerSession session, int reason, String message, String username, String service,
+            String method)
+            throws IOException {
+        boolean disconnectSession = true;
+        try {
+            SessionDisconnectHandler handler = session.getSessionDisconnectHandler();
+            if (handler != null) {
+                if (reason == SshConstants.SSH2_DISCONNECT_NO_MORE_AUTH_METHODS_AVAILABLE) {
+                    disconnectSession = !handler.handleAuthCountDisconnectReason(session, this, service, method, username,
+                            nbAuthRequests, maxAuthRequests);
+                } else {
+                    disconnectSession = !handler.handleAuthParamsDisconnectReason(session, this, this.authUserName, username,
+                            this.authService, service);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            warn("handleUserAuthRequestMessage({}) failed ({}) to invoke disconnect handler due to"
+                 + " user={}/{}, service={}/{} - {}/{} auth requests: {}", session, e.getClass().getSimpleName(),
+                    this.authUserName, username, this.authService, service, nbAuthRequests, maxAuthRequests, e.getMessage(), e);
+        }
+
+        if (disconnectSession) {
+            session.disconnect(reason, message);
+        }
+        return disconnectSession;
     }
 
     private void addAsyncAuthListener(AsyncAuthException async, int cmd, Buffer buffer) {

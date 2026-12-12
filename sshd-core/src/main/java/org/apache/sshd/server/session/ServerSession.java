@@ -55,6 +55,13 @@ public interface ServerSession
     KeyPair getHostKey();
 
     /**
+     * Retrieves the name of the currently active service.
+     *
+     * @return the service name, or {@code null} if no service is active
+     */
+    String getCurrentServiceName();
+
+    /**
      * Retrieve the current number of sessions active for a given username.
      *
      * @param  userName The name of the user - ignored if {@code null}/empty

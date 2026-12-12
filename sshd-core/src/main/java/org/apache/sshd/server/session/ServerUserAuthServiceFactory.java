@@ -36,6 +36,7 @@ public class ServerUserAuthServiceFactory extends AbstractUserAuthServiceFactory
 
     @Override
     public Service create(Session session) throws IOException {
-        return new ServerUserAuthService(session);
+        ServerUserAuthService result = new ServerUserAuthService(session);
+        return result;
     }
 }

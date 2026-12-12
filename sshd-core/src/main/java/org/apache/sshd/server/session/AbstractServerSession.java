@@ -229,10 +229,16 @@ public abstract class AbstractServerSession extends AbstractSession implements S
     @Override
     public void startService(String name, Buffer buffer) throws Exception {
         ValidateUtils.checkNotNullAndNotEmpty(name, "No service name specified");
-        FactoryManager factoryManager = getFactoryManager();
-        ServiceFactory factory = NamedResource.findByName(name, String.CASE_INSENSITIVE_ORDER,
-                factoryManager.getServiceFactories());
-        Service service = factory == null ? null : factory.create(this);
+        Service service = null;
+        String factoryName = null;
+        if (name != null && !name.equals(currentService.getName())) {
+            FactoryManager factoryManager = getFactoryManager();
+            ServiceFactory factory = NamedResource.findByName(name, String::compareTo, factoryManager.getServiceFactories());
+            if (factory != null) {
+                service = factory.create(this);
+                factoryName = factory.getName();
+            }
+        }
 
         /*
          * According to RFC4253:
@@ -258,7 +264,7 @@ public abstract class AbstractServerSession extends AbstractSession implements S
 
             throw new SshException(SshConstants.SSH2_DISCONNECT_SERVICE_NOT_AVAILABLE, "Unknown service: " + name);
         }
-        currentService.set(service, factory.getName(), true);
+        currentService.set(service, factoryName, true);
     }
 
     @Override
@@ -320,6 +326,14 @@ public abstract class AbstractServerSession extends AbstractSession implements S
         // TODO: can services be initiated by the server-side ?
         disconnect(SshConstants.SSH2_DISCONNECT_SERVICE_NOT_AVAILABLE,
                 "Unsupported packet: SSH_MSG_SERVICE_ACCEPT for " + serviceName);
+    }
+
+    @Override
+    public String getCurrentServiceName() {
+        if (currentService == null) {
+            return null;
+        }
+        return currentService.getName();
     }
 
     @Override
