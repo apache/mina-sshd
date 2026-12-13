@@ -49,9 +49,14 @@ But we can give you a rough outline of what we want to do:
   for ChaCha20, ed25519, and ML-KEM.
 * **3.0.0-M3**: Bug fix release of 3.0.0-M2, and update base to 2.17.1.
 * **3.0.0-M4**: Update base to 2.18.0.
+* **3.0.0-M5**: Update base to 2.19.0.
+* **3.0.0-M6**: Update base to 2.20.0.
+* **3.0.0-M7**: Update base to 2.20.1.
+* **3.0.0-M8**: Update base to 2.21.0, and introduce support for pure PQC key exchange and signature algorithms ML-KEM and ML-DSA.
 
 Further possible milestones (the order might change, though):
 
+* Hybrid PQC algorithms for key exchanges and signatures.
 * Some refactoring of SFTP code; current code has shortcomings regarding SFTP file systems.
 * Resolve the split packages between `sshd-common` and `sshd-core`.
 * Anything else we stumble upon and that we cannot fix reasonably without breaking API.
