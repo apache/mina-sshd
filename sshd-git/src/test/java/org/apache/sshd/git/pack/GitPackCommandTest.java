@@ -130,6 +130,8 @@ public class GitPackCommandTest extends GitTestSupport {
                             "Client not started after fetch using GIT_PROTOCOL='version=2' env. variable");
 
                     assertTrue(packConfig.receivePackCalled, "ReceivePack was not configured");
+                    assertTrue(packConfig.checkReferencedObjectsAreReachable,
+                            "ReceivePack connectivity check was not enabled by default");
                     assertTrue(packConfig.uploadPackCalled, "UploadPack was not configured");
                 } finally {
                     client.stop();
@@ -393,10 +395,12 @@ public class GitPackCommandTest extends GitTestSupport {
     private static class GitPackTestConfig implements GitPackConfiguration {
         boolean receivePackCalled;
         boolean uploadPackCalled;
+        boolean checkReferencedObjectsAreReachable;
 
         @Override
         public void configureReceivePack(ServerSession session, ReceivePack pack) {
             receivePackCalled = true;
+            checkReferencedObjectsAreReachable = pack.isCheckReferencedObjectsAreReachable();
         }
 
         @Override

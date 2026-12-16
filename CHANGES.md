@@ -35,6 +35,8 @@
 
 ## Bug Fixes
 
+* [GH-962](https://github.com/apache/mina-sshd/issues/962) `GitPackCommand` now enables JGit's connectivity check on `ReceivePack` by default, so a push referencing objects that are neither in the received pack nor reachable in the repository (e.g. a commit whose parent is missing) is rejected instead of updating the ref to an incomplete history. A `GitPackConfiguration` can still explicitly disable the check.
+
 * [GH-929](https://github.com/apache/mina-sshd/issues/929) Load heartbeat properties when heartbeats are started in `ClientConnectionService.startHeartBeat()`
 * [GH-935](https://github.com/apache/mina-sshd/issues/935) `SttySupport`: use `Locale.ROOT` when matching pty mode names, so that `stty -a` output is parsed correctly under Turkish and other locales with non-ASCII case mappings
 

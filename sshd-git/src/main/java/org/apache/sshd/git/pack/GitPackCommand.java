@@ -97,6 +97,12 @@ public class GitPackCommand extends AbstractGitCommand {
                     uploadPack.upload(getInputStream(), getOutputStream(), getErrorStream());
                 } else if (RemoteConfig.DEFAULT_RECEIVE_PACK.equals(subCommand)) {
                     ReceivePack receivePack = new ReceivePack(db);
+                    // Reject pushes whose new objects reference objects that are neither
+                    // in the received pack nor reachable in this repository (e.g. a commit
+                    // whose parent is missing), as git receive-pack does. JGit leaves this
+                    // connectivity check off by default. A GitPackConfiguration may still
+                    // explicitly disable it in configureReceivePack.
+                    receivePack.setCheckReferencedObjectsAreReachable(true);
                     packConfiguration.configureReceivePack(getSession(), receivePack);
                     receivePack.receive(getInputStream(), getOutputStream(), getErrorStream());
                 } else {

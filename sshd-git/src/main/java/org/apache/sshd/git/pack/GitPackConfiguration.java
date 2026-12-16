@@ -30,6 +30,18 @@ public interface GitPackConfiguration {
     GitPackConfiguration NOTHING = new GitPackConfiguration() {
     };
 
+    /**
+     * Configure a {@link ReceivePack} before it receives a push.
+     * <p>
+     * The pack passed in already has
+     * {@link ReceivePack#setCheckReferencedObjectsAreReachable(boolean)} enabled, so a push
+     * referencing objects that are neither in the received pack nor reachable in the
+     * repository is rejected. Implementations may explicitly disable that check here if
+     * they really want to accept such pushes.
+     *
+     * @param session The server session
+     * @param pack    The receive pack to configure
+     */
     default void configureReceivePack(ServerSession session, ReceivePack pack) {
         // Nothing by default
     }
