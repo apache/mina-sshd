@@ -18,24 +18,33 @@
  */
 package org.apache.sshd.common.config.keys.loader.openssh;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.StreamCorruptedException;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
+import org.apache.sshd.common.NamedResource;
 import org.apache.sshd.common.config.keys.BuiltinIdentities;
+import org.apache.sshd.common.config.keys.KeyEntryResolver;
 import org.apache.sshd.common.config.keys.KeyUtils;
 import org.apache.sshd.common.config.keys.PrivateKeyEntryDecoder;
 import org.apache.sshd.common.util.GenericUtils;
 import org.junit.jupiter.api.MethodOrderer.MethodName;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /**
@@ -65,6 +74,50 @@ public class OpenSSHKeyPairResourceParserDecodingTest extends OpenSSHKeyPairReso
     public void loadEncryptedKeyPairs(BuiltinIdentities identity) throws Exception {
         initOpenSSHKeyPairResourceParserDecodingTest(identity);
         testLoadKeyPairs(true, DEFAULT_PASSWORD_PROVIDER);
+    }
+
+    @Test
+    public void rejectExcessiveKeyCount() throws Exception {
+        for (int numKeys : new int[] { Integer.MAX_VALUE, 2000 }) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            out.write(OpenSSHKeyPairResourceParser.AUTH_MAGIC.getBytes(StandardCharsets.UTF_8));
+            out.write(0);
+            KeyEntryResolver.encodeString(out, "none");
+            KeyEntryResolver.encodeString(out, "none");
+            KeyEntryResolver.writeRLEBytes(out, new byte[0]);
+            KeyEntryResolver.encodeInt(out, numKeys);
+
+            assertThrows(StreamCorruptedException.class, () -> {
+                try (ByteArrayInputStream bais = new ByteArrayInputStream(out.toByteArray())) {
+                    OpenSSHKeyPairResourceParser.INSTANCE.extractKeyPairs(
+                            null, NamedResource.ofName("excessive-keys-" + numKeys),
+                            OpenSSHKeyPairResourceParser.BEGIN_MARKER, OpenSSHKeyPairResourceParser.END_MARKER,
+                            null, bais, Collections.emptyMap());
+                }
+            }, "Expected StreamCorruptedException for numKeys=" + numKeys);
+        }
+        int prevMaxKeys = OpenSSHKeyPairResourceParser.getMaxAllowedKeys();
+        try {
+            OpenSSHKeyPairResourceParser.setMaxAllowedKeys(2);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            out.write(OpenSSHKeyPairResourceParser.AUTH_MAGIC.getBytes(StandardCharsets.UTF_8));
+            out.write(0);
+            KeyEntryResolver.encodeString(out, "none");
+            KeyEntryResolver.encodeString(out, "none");
+            KeyEntryResolver.writeRLEBytes(out, new byte[0]);
+            KeyEntryResolver.encodeInt(out, 3);
+
+            assertThrows(StreamCorruptedException.class, () -> {
+                try (ByteArrayInputStream bais = new ByteArrayInputStream(out.toByteArray())) {
+                    OpenSSHKeyPairResourceParser.INSTANCE.extractKeyPairs(
+                            null, NamedResource.ofName("excessive-keys-custom"),
+                            OpenSSHKeyPairResourceParser.BEGIN_MARKER, OpenSSHKeyPairResourceParser.END_MARKER,
+                            null, bais, Collections.emptyMap());
+                }
+            });
+        } finally {
+            OpenSSHKeyPairResourceParser.setMaxAllowedKeys(prevMaxKeys);
+        }
     }
 
     @Override

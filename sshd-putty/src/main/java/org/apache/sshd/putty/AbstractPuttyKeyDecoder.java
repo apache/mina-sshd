@@ -38,6 +38,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import javax.crypto.Mac;
 
 import org.apache.sshd.common.NamedResource;
 import org.apache.sshd.common.config.keys.FilePasswordProvider;
@@ -56,6 +59,10 @@ public abstract class AbstractPuttyKeyDecoder<PUB extends PublicKey, PRV extends
         extends AbstractIdentityResourceLoader<PUB, PRV>
         implements PuttyKeyPairResourceParser<PUB, PRV> {
     public static final String ENCRYPTION_HEADER = "Encryption";
+
+    static final AtomicInteger MAX_ARGON2_MEMORY_KB = new AtomicInteger(DEFAULT_MAX_ARGON2_MEMORY_KB);
+    static final AtomicInteger MAX_ARGON2_PASSES = new AtomicInteger(DEFAULT_MAX_ARGON2_PASSES);
+    static final AtomicInteger MAX_ARGON2_PARALLELISM = new AtomicInteger(DEFAULT_MAX_ARGON2_PARALLELISM);
 
     protected AbstractPuttyKeyDecoder(Class<PUB> pubType, Class<PRV> prvType, Collection<String> names) {
         super(pubType, prvType, names);
@@ -187,6 +194,9 @@ public abstract class AbstractPuttyKeyDecoder<PUB extends PublicKey, PRV extends
         byte[] prvBytes = b64Decoder.decode(prvData);
         if (GenericUtils.isEmpty(prvEncryption) || NO_PRIVATE_KEY_ENCRYPTION_VALUE.equalsIgnoreCase(prvEncryption)) {
             try {
+                verifyPrivateMacIfPresent(formatVersion, pubBytes, prvBytes,
+                        GenericUtils.isEmpty(prvEncryption) ? NO_PRIVATE_KEY_ENCRYPTION_VALUE : prvEncryption,
+                        null, headers);
                 return loadKeyPairs(resourceKey, formatVersion, pubBytes, prvBytes, headers);
             } finally {
                 Arrays.fill(prvBytes, (byte) 0);
@@ -218,8 +228,27 @@ public abstract class AbstractPuttyKeyDecoder<PUB extends PublicKey, PRV extends
         String algorithm = algName;
         int bits = numBits;
         Collection<KeyPair> keys = passwordProvider.decode(session, resourceKey, password -> {
-            KeyDecoder decoder = () -> PuttyKeyPairResourceParser.decodePrivateKeyBytes(formatVersion, prvBytes, algorithm,
-                    bits, mode, password, headers);
+            KeyDecoder decoder = () -> {
+                byte[] macKey = createMacKeyBuffer(formatVersion, headers);
+                try {
+                    byte[] decBytes = PuttyKeyPairResourceParser.decodePrivateKeyBytes(formatVersion, prvBytes, algorithm,
+                            bits, mode, password, macKey, headers);
+                    try {
+                        verifyPrivateMacIfPresent(formatVersion, pubBytes, decBytes, prvEncryption, macKey, headers);
+                        byte[] result = decBytes;
+                        decBytes = null;
+                        return result;
+                    } finally {
+                        if (decBytes != null) {
+                            Arrays.fill(decBytes, (byte) 0);
+                        }
+                    }
+                } finally {
+                    if (macKey != null) {
+                        Arrays.fill(macKey, (byte) 0);
+                    }
+                }
+            };
             try {
                 return loadEncryptedKeyPairs(resourceKey, formatVersion, pubBytes, headers, decoder);
             } catch (GeneralSecurityException | IOException e) {
@@ -256,6 +285,64 @@ public abstract class AbstractPuttyKeyDecoder<PUB extends PublicKey, PRV extends
             }
         });
         return keys == null ? Collections.emptyList() : keys;
+    }
+
+    private static byte[] createMacKeyBuffer(int formatVersion, Map<String, String> headers) {
+        String expectedMac = PuttyKeyPairResourceParser.getStringHeaderValue(headers, PRIVATE_MAC_HEADER);
+        if (GenericUtils.isEmpty(expectedMac)) {
+            return null;
+        }
+        String kdf = PuttyKeyPairResourceParser.getStringHeaderValue(headers, "Key-Derivation");
+        if ((formatVersion == 2) && GenericUtils.isBlank(kdf)) {
+            return new byte[FORMAT_2_MAC_KEY_LENGTH];
+        }
+        if ((formatVersion == 3) && !GenericUtils.isBlank(kdf)) {
+            return new byte[FORMAT_3_MAC_KEY_LENGTH];
+        }
+        return null;
+    }
+
+    private static void verifyPrivateMacIfPresent(
+            int formatVersion, byte[] pubBytes, byte[] prvBytes, String encryption,
+            byte[] macKey, Map<String, String> headers)
+            throws GeneralSecurityException {
+        if ((formatVersion != 2) && (formatVersion != 3)) {
+            return;
+        }
+        String expectedMac = PuttyKeyPairResourceParser.getStringHeaderValue(headers, PRIVATE_MAC_HEADER);
+        if (GenericUtils.isEmpty(expectedMac)) {
+            return;
+        }
+        String keyType = PuttyKeyPairResourceParser.getStringHeaderValue(headers, KEY_FILE_HEADER_PREFIX + formatVersion);
+        if (GenericUtils.isEmpty(keyType)) {
+            return;
+        }
+        String comment = PuttyKeyPairResourceParser.getStringHeaderValue(headers, COMMENT_HEADER);
+        byte[] derivedKey = null;
+        try {
+            byte[] effectiveMacKey = macKey;
+            if ((effectiveMacKey == null) && (formatVersion == 2)) {
+                derivedKey = PuttyKeyPairResourceParser.deriveFormat2MacKey("", headers);
+                effectiveMacKey = derivedKey;
+            }
+            PuttyKeyPairResourceParser.verifyPrivateMac(
+                    formatVersion, keyType, encryption, comment, pubBytes, prvBytes, effectiveMacKey, expectedMac);
+        } finally {
+            if (derivedKey != null) {
+                Arrays.fill(derivedKey, (byte) 0);
+            }
+        }
+    }
+
+    static void updateMacWithSshString(Mac mac, byte[] data) {
+        int len = (data == null) ? 0 : data.length;
+        mac.update((byte) ((len >>> 24) & 0xFF));
+        mac.update((byte) ((len >>> 16) & 0xFF));
+        mac.update((byte) ((len >>> 8) & 0xFF));
+        mac.update((byte) (len & 0xFF));
+        if (len > 0) {
+            mac.update(data);
+        }
     }
 
     private Collection<KeyPair> loadEncryptedKeyPairs(
