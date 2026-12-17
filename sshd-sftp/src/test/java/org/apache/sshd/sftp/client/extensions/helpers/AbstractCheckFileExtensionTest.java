@@ -50,10 +50,12 @@ import org.apache.sshd.sftp.common.SftpException;
 import org.apache.sshd.util.test.CommonTestSupportUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer.MethodName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -218,8 +220,53 @@ public class AbstractCheckFileExtensionTest extends AbstractSftpClientTestSuppor
             if (!Arrays.equals(expectedHash, actualHash)) {
                 fail("Mismatched hashes for " + name
                      + ": expected=" + BufferUtils.toHex(':', expectedHash)
-                     + ", actual=" + BufferUtils.toHex(':', expectedHash));
+                     + ", actual=" + BufferUtils.toHex(':', actualHash));
             }
+        }
+    }
+
+    @Test
+    void checkFileBlockAndPartialLengthHashes() throws Exception {
+        byte[] data = new byte[20_000];
+        for (int i = 0; i < data.length; i++) {
+            data[i] = (byte) ((i * 31 + 17) & 0xFF);
+        }
+
+        Path targetPath = detectTargetFolder();
+        Path lclSftp
+                = CommonTestSupportUtils.resolve(targetPath, SftpConstants.SFTP_SUBSYSTEM_NAME, getClass().getSimpleName());
+        Path srcFile = assertHierarchyTargetFolderExists(lclSftp).resolve("non-aligned-blocks.bin");
+        Files.write(srcFile, data, IoUtils.EMPTY_OPEN_OPTIONS);
+
+        Path parentPath = targetPath.getParent();
+        String srcPath = CommonTestSupportUtils.resolveRelativeRemotePath(parentPath, srcFile);
+        DigestFactory factory = BuiltinDigests.sha256;
+        List<String> algorithms = Collections.singletonList(factory.getName());
+
+        try (SftpClient sftp = createSingleSessionClient()) {
+            CheckFileNameExtension ext = assertExtensionCreated(sftp, CheckFileNameExtension.class);
+
+            int hashBlockSize = 1024;
+            Map.Entry<String, Collection<byte[]>> blockResult = ext.checkFileName(srcPath, algorithms, 0L, 0L, hashBlockSize);
+            assertEquals(factory.getName(), blockResult.getKey(), "Mismatched hash algorithm");
+            List<byte[]> actualBlocks = new ArrayList<>(blockResult.getValue());
+            int expectedBlockCount = (data.length + hashBlockSize - 1) / hashBlockSize;
+            assertEquals(expectedBlockCount, actualBlocks.size(), "Mismatched block hash count");
+            for (int blockIdx = 0; blockIdx < expectedBlockCount; blockIdx++) {
+                int off = blockIdx * hashBlockSize;
+                int len = Math.min(hashBlockSize, data.length - off);
+                Digest digest = factory.create();
+                digest.init();
+                digest.update(data, off, len);
+                assertArrayEquals(digest.digest(), actualBlocks.get(blockIdx), "Mismatched hash for block " + blockIdx);
+            }
+
+            int partialLen = 1000;
+            Digest partialDigest = factory.create();
+            partialDigest.init();
+            partialDigest.update(data, 0, partialLen);
+            Map.Entry<String, Collection<byte[]>> partialResult = ext.checkFileName(srcPath, algorithms, 0L, partialLen, 0);
+            validateHashResult(ext, partialResult, factory.getName(), partialDigest.digest());
         }
     }
 }

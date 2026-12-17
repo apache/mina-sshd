@@ -941,6 +941,7 @@ public final class SftpHelper {
             throw new IndexOutOfBoundsException("Illogical ACL entries size: " + aclSize);
         }
 
+        buffer.ensureAvailable(aclSize);
         int startPos = buffer.rpos();
         Buffer aclBuffer = new ByteArrayBuffer(buffer.array(), startPos, aclSize, true);
         List<AclEntry> acl = decodeACLs(aclBuffer, version);
