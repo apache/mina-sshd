@@ -18,15 +18,34 @@
  */
 package org.apache.sshd.sftp.server;
 
+import java.nio.channels.Channel;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.OpenOption;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.attribute.FileAttribute;
+import java.util.Collections;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.sshd.common.util.buffer.Buffer;
 import org.apache.sshd.common.util.buffer.BufferUtils;
 import org.apache.sshd.common.util.buffer.ByteArrayBuffer;
+import org.apache.sshd.sftp.common.SftpConstants;
+import org.apache.sshd.sftp.common.SftpException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("NoIoTestCase")
 public class HandleTest {
@@ -61,5 +80,102 @@ public class HandleTest {
         }
         roundtrip(0x01020304);
         roundtrip(0x77ccdd01);
+    }
+
+    @Test
+    void concurrentLockAndUnlockOnFileHandle() throws Exception {
+        FileChannel mockChannel = Mockito.mock(FileChannel.class);
+        Mockito.when(mockChannel.size()).thenReturn(1_000_000L);
+
+        SftpFileSystemAccessor accessor = new SftpFileSystemAccessor() {
+            @Override
+            public SeekableByteChannel openFile(
+                    SftpSubsystemProxy subsystem, FileHandle fileHandle, Path file, String handle,
+                    Set<? extends OpenOption> options, FileAttribute<?>... attrs) {
+                return mockChannel;
+            }
+
+            @Override
+            public FileLock tryLock(
+                    SftpSubsystemProxy subsystem, FileHandle fileHandle, Path file, String handle,
+                    Channel channel, long position, long size, boolean shared) {
+                return new FileLock(mockChannel, position, size, shared) {
+                    private volatile boolean valid = true;
+
+                    @Override
+                    public boolean isValid() {
+                        return valid;
+                    }
+
+                    @Override
+                    public void release() {
+                        valid = false;
+                    }
+                };
+            }
+
+            @Override
+            public void closeFile(
+                    SftpSubsystemProxy subsystem, FileHandle fileHandle, Path file, String handle,
+                    Channel channel, Set<? extends OpenOption> options) {
+                // no-op
+            }
+        };
+
+        SftpSubsystem subsystem = Mockito.mock(SftpSubsystem.class);
+        Mockito.when(subsystem.getSftpEventListenerProxy()).thenReturn(new SftpEventListener() {
+        });
+        Mockito.when(subsystem.getFileSystemAccessor()).thenReturn(accessor);
+
+        try (FileHandle fh = new FileHandle(
+                subsystem, Paths.get("dummy.bin"), "h1",
+                SftpConstants.SSH_FXF_READ, SftpConstants.ACE4_READ_DATA, Collections.emptyMap())) {
+            int initialLocks = 200;
+            for (int i = 0; i < initialLocks; i++) {
+                fh.lock(i * 2L, 1L, SftpConstants.SSH_FXF_READ_LOCK);
+            }
+
+            CountDownLatch startLatch = new CountDownLatch(1);
+            AtomicBoolean writerDone = new AtomicBoolean(false);
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+
+            int addedLocks = 1000;
+            Thread locker = new Thread(() -> {
+                try {
+                    startLatch.await();
+                    for (int i = 0; i < addedLocks; i++) {
+                        fh.lock((initialLocks + i) * 2L, 1L, SftpConstants.SSH_FXF_READ_LOCK);
+                    }
+                } catch (Throwable t) {
+                    failure.compareAndSet(null, t);
+                } finally {
+                    writerDone.set(true);
+                }
+            }, "filehandle-locker");
+
+            Thread unlocker = new Thread(() -> {
+                try {
+                    startLatch.await();
+                    while (!writerDone.get() && failure.get() == null) {
+                        try {
+                            fh.unlock(999_999L, 1L);
+                        } catch (SftpException expected) {
+                            assertEquals(SftpConstants.SSH_FX_NO_MATCHING_BYTE_RANGE_LOCK, expected.getStatus());
+                        }
+                    }
+                } catch (Throwable t) {
+                    failure.compareAndSet(null, t);
+                }
+            }, "filehandle-unlocker");
+
+            locker.start();
+            unlocker.start();
+            startLatch.countDown();
+
+            locker.join(TimeUnit.SECONDS.toMillis(10));
+            unlocker.join(TimeUnit.SECONDS.toMillis(10));
+            assertTrue(!locker.isAlive() && !unlocker.isAlive(), "Worker threads did not complete in time");
+            assertNull(failure.get(), () -> "Unexpected concurrent failure: " + failure.get());
+        }
     }
 }
