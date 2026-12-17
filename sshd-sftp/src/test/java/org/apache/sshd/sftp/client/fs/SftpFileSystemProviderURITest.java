@@ -20,11 +20,13 @@
 package org.apache.sshd.sftp.client.fs;
 
 import java.net.URI;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import org.apache.sshd.util.test.JUnitTestSupport;
 import org.junit.jupiter.api.MethodOrderer.MethodName;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -62,6 +64,16 @@ class SftpFileSystemProviderURITest extends JUnitTestSupport {
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> SftpFileSystemProvider.getFileSystemIdentifier(uri));
         assertEquals(message, exception.getMessage());
+    }
+
+    @Test
+    void parseURIParametersBooleanValues() {
+        Map<String, Object> params = SftpFileSystemProvider.parseURIParameters("?a=true&b=false&c=42&d=text&e");
+        assertEquals(Boolean.TRUE, params.get("a"), "Expected boolean true for a=true");
+        assertEquals(Boolean.FALSE, params.get("b"), "Expected boolean false for b=false");
+        assertEquals(Long.valueOf(42L), params.get("c"), "Expected Long 42 for c=42");
+        assertEquals("text", params.get("d"), "Expected String text for d=text");
+        assertEquals(Boolean.TRUE, params.get("e"), "Expected boolean true for flag parameter e");
     }
 
 }
