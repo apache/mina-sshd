@@ -71,6 +71,27 @@
     </scm>
 
     <properties>
+        <!--
+            Downgrades from Apache parent POM 40. maven-surefire 3.6.0 introduced a new way to discover
+            test classes, and it appears that this picks up classes that are otherwise ignored. As a result
+            Running tests on a JVM 8 fails in sshd-mina with
+
+            [ERROR] org.apache.maven.surefire.booter.SurefireBooterForkException: There was an error in the forked process
+            [ERROR] TestEngine with ID 'junit-jupiter' encountered a critical issue during test discovery:
+            [ERROR]
+            [ERROR] (1) [ERROR] ClassSelector [className = 'org.apache.sshd.common.global.OpenSshHostKeysHandlerTest', classLoader = null] resolution failed
+            [ERROR]     Source: ClassSource [className = 'org.apache.sshd.common.global.OpenSshHostKeysHandlerTest', filePosition = null]
+            [ERROR]             at org.apache.sshd.common.global.OpenSshHostKeysHandlerTest.<no-method>(SourceFile:0)
+            [ERROR]     Cause: java.lang.ArrayStoreException: sun.reflect.annotation.TypeNotPresentExceptionProxy
+
+            See https://github.com/apache/maven-surefire/pull/3444/changes
+
+            TODO: test with newer surefire versions (3.6.1, 3.7.0)
+            TODO: create a minimal reproducer and file a bug against maven-surefire.
+        -->
+        <version.maven-surefire-plugin>3.5.6</version.maven-surefire-plugin>
+        <version.maven-failsafe-plugin>3.5.6</version.maven-failsafe-plugin>
+        <version.maven-surefire-report-plugin>3.5.6</version.maven-surefire-report-plugin>
         <minimalJavaBuildVersion>17</minimalJavaBuildVersion>
         <surefireJdk>[${minimalJavaBuildVersion},)</surefireJdk>
         <minimalMavenBuildVersion>3.9.12</minimalMavenBuildVersion>
