@@ -46,10 +46,12 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer.MethodName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -164,6 +166,55 @@ public class AbstractMD5HashExtensionTest extends AbstractSftpClientTestSupport 
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    void md5HashNonAlignedAndLargeLength() throws Exception {
+        byte[] data = new byte[SftpConstants.MD5_QUICK_HASH_SIZE * 2];
+        for (int i = 0; i < data.length; i++) {
+            data[i] = (byte) ((i * 29 + 7) & 0xFF);
+        }
+
+        int partialLen = SftpConstants.MD5_QUICK_HASH_SIZE + 123;
+        Digest partialDigest = BuiltinDigests.md5.create();
+        partialDigest.init();
+        partialDigest.update(data, 0, partialLen);
+        byte[] expectedPartialHash = partialDigest.digest();
+
+        Digest quickDigest = BuiltinDigests.md5.create();
+        quickDigest.init();
+        quickDigest.update(data, 0, SftpConstants.MD5_QUICK_HASH_SIZE);
+        byte[] quickHash = quickDigest.digest();
+
+        Digest fullDigest = BuiltinDigests.md5.create();
+        fullDigest.init();
+        fullDigest.update(data);
+        byte[] expectedFullHash = fullDigest.digest();
+
+        Path targetPath = detectTargetFolder();
+        Path lclSftp
+                = CommonTestSupportUtils.resolve(targetPath, SftpConstants.SFTP_SUBSYSTEM_NAME, getClass().getSimpleName());
+        Path srcFile = assertHierarchyTargetFolderExists(lclSftp).resolve("md5-non-aligned.bin");
+        Files.write(srcFile, data, IoUtils.EMPTY_OPEN_OPTIONS);
+
+        Path parentPath = targetPath.getParent();
+        String srcPath = CommonTestSupportUtils.resolveRelativeRemotePath(parentPath, srcFile);
+        try (SftpClient sftp = createSingleSessionClient()) {
+            MD5FileExtension ext = assertExtensionCreated(sftp, MD5FileExtension.class);
+
+            byte[] actualPartialWithQuick = ext.getHash(srcPath, 0L, partialLen, quickHash);
+            assertArrayEquals(expectedPartialHash, actualPartialWithQuick,
+                    "Mismatched MD5 hash for non-aligned partial length with quick hash");
+
+            byte[] actualPartialNoQuick = ext.getHash(srcPath, 0L, partialLen, GenericUtils.EMPTY_BYTE_ARRAY);
+            assertArrayEquals(expectedPartialHash, actualPartialNoQuick,
+                    "Mismatched MD5 hash for non-aligned partial length without quick hash");
+
+            long largeLength = (1L << 31) + data.length;
+            byte[] actualLarge = ext.getHash(srcPath, 0L, largeLength, GenericUtils.EMPTY_BYTE_ARRAY);
+            assertArrayEquals(expectedFullHash, actualLarge,
+                    "Mismatched MD5 hash for length exceeding Integer.MAX_VALUE");
         }
     }
 }
