@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.security.auth.login.FailedLoginException;
 
@@ -77,8 +78,10 @@ public class OpenSSHKeyPairResourceParser extends AbstractKeyPairResourceParser 
     public static final List<String> ENDERS = Collections.unmodifiableList(Collections.singletonList(END_MARKER));
 
     public static final String AUTH_MAGIC = "openssh-key-v1";
+    public static final int DEFAULT_MAX_KEYS = 1024;
     public static final OpenSSHKeyPairResourceParser INSTANCE = new OpenSSHKeyPairResourceParser();
 
+    private static final AtomicInteger MAX_KEYS_HOLDER = new AtomicInteger(DEFAULT_MAX_KEYS);
     private static final byte[] AUTH_MAGIC_BYTES = AUTH_MAGIC.getBytes(StandardCharsets.UTF_8);
     private static final Map<String, PrivateKeyEntryDecoder<?, ?>> BY_KEY_TYPE_DECODERS_MAP
             = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -123,11 +126,17 @@ public class OpenSSHKeyPairResourceParser extends AbstractKeyPairResourceParser 
             return Collections.emptyList();
         }
 
+        int maxKeys = getMaxAllowedKeys();
+        if (numKeys > maxKeys) {
+            throw new StreamCorruptedException(
+                    "Excessive number of keys (" + numKeys + ") > allowed maximum " + maxKeys + " in " + resourceKey);
+        }
+
         if (debugEnabled) {
             log.debug("extractKeyPairs({}) decode {} keys using context={}", resourceKey, numKeys, context);
         }
 
-        List<PublicKey> publicKeys = new ArrayList<>(numKeys);
+        List<PublicKey> publicKeys = new ArrayList<>();
         boolean traceEnabled = log.isTraceEnabled();
         for (int index = 1; index <= numKeys; index++) {
             PublicKey pubKey = readPublicKey(session, resourceKey, context, stream, headers);
@@ -334,6 +343,15 @@ public class OpenSSHKeyPairResourceParser extends AbstractKeyPairResourceParser 
         }
 
         return stream;
+    }
+
+    public static int getMaxAllowedKeys() {
+        return MAX_KEYS_HOLDER.get();
+    }
+
+    public static void setMaxAllowedKeys(int value) {
+        ValidateUtils.checkTrue(value > 0, "Invalid max. keys value: %d", value);
+        MAX_KEYS_HOLDER.set(value);
     }
 
     /**
