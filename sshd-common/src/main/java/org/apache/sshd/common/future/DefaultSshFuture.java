@@ -64,6 +64,7 @@ public class DefaultSshFuture<T extends SshFuture<T>> extends AbstractSshFuture<
         long endTime = ((Long.MAX_VALUE - timeoutMillis) < curTime) ? Long.MAX_VALUE : (curTime + timeoutMillis);
 
         boolean canceled = false;
+        boolean interrupted = false;
         try {
             synchronized (lock) {
                 if (result != null) {
@@ -81,7 +82,7 @@ public class DefaultSshFuture<T extends SshFuture<T>> extends AbstractSshFuture<
                     } catch (InterruptedException e) {
                         if (interruptable) {
                             curTime = System.currentTimeMillis();
-                            InterruptedIOException interrupted = formatExceptionMessage(msg -> {
+                            InterruptedIOException interruptedExc = formatExceptionMessage(msg -> {
                                 InterruptedIOException exc = new InterruptedIOException(msg);
                                 exc.initCause(e);
                                 return exc;
@@ -90,14 +91,15 @@ public class DefaultSshFuture<T extends SshFuture<T>> extends AbstractSshFuture<
                                 CancelFuture future = createCancellation();
                                 if (future != null) {
                                     CancellationException cancellation = new CancellationException("Canceled on interrupt");
-                                    cancellation.initCause(interrupted);
+                                    cancellation.initCause(interruptedExc);
                                     future.setBackTrace(cancellation);
                                     result = future;
                                     canceled = true;
                                 }
                             }
-                            throw interrupted;
+                            throw interruptedExc;
                         }
+                        interrupted = true;
                     }
 
                     if (result != null) {
@@ -112,9 +114,15 @@ public class DefaultSshFuture<T extends SshFuture<T>> extends AbstractSshFuture<
                 }
             }
         } finally {
-            // Notify listeners outside the monitor
-            if (canceled) {
-                notifyListeners();
+            try {
+                // Notify listeners outside the monitor
+                if (canceled) {
+                    notifyListeners();
+                }
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
     }
