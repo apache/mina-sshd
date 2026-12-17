@@ -607,6 +607,10 @@ public abstract class AbstractSession extends SessionHelper {
                 handleServiceAccept(buffer);
                 break;
             case SshConstants.SSH_MSG_KEXINIT:
+                if (initialKexDone && !isAuthenticated()) {
+                    throw new SshException(SshConstants.SSH2_DISCONNECT_PROTOCOL_ERROR,
+                            "Re-keying is allowed only after successful authentication");
+                }
                 handleKexInit(buffer);
                 break;
             case SshConstants.SSH_MSG_NEWKEYS:
@@ -652,7 +656,9 @@ public abstract class AbstractSession extends SessionHelper {
                 }
                 break;
         }
-        checkRekey();
+        if (initialKexDone && isAuthenticated()) {
+            checkRekey();
+        }
     }
 
     protected void failStrictKex(int cmd) throws SshException {
