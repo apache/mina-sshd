@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.sshd.common.SshConstants;
+import org.apache.sshd.common.SshException;
 import org.apache.sshd.common.channel.Channel;
 import org.apache.sshd.common.channel.LocalWindow;
 import org.apache.sshd.common.session.Session;
@@ -304,6 +305,9 @@ public class SftpInputStreamAsync extends InputStreamWithChannel implements Sftp
                 if ((dlen < 0) || ((eofSignal != null) && eofSignal.booleanValue())) {
                     eofIndicator = true;
                     break;
+                }
+                if (dlen == 0) {
+                    throw new SshException("SFTP protocol violation: server returned 0 bytes without EOF");
                 }
             }
 

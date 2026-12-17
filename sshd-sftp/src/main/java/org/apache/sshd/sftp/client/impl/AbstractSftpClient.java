@@ -737,6 +737,11 @@ public abstract class AbstractSftpClient
                                 SftpConstants.getCommandMessageName(response.getCmd()), response.getId(), ack.offset, dlen,
                                 indicator);
                     }
+                    if ((dlen == 0) && (ack.length > 0) && !Boolean.TRUE.equals(indicator)) {
+                        throw new SshException(
+                                "SFTP protocol violation: server returned 0 bytes without EOF for read of " + ack.length
+                                               + " bytes");
+                    }
                     if (eofSignalled != null) {
                         eofSignalled.set(indicator);
                     }
@@ -758,7 +763,7 @@ public abstract class AbstractSftpClient
                     return null;
                 }
                 checkResponseStatus(SftpConstants.SSH_FXP_READ, response.getId(), status);
-                return new ByteArrayBuffer(new byte[0]);
+                throw new SshException("SFTP protocol violation: unexpected " + status + " response to SSH_FXP_READ");
             default:
                 handleUnknownDataPacket(response);
                 return new ByteArrayBuffer(new byte[0]);
