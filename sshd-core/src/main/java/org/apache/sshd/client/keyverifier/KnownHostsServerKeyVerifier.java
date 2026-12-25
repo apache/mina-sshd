@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.Writer;
 import java.net.SocketAddress;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -124,6 +125,8 @@ public class KnownHostsServerKeyVerifier
 
     protected final Object updateLock = new Object();
     private final ServerKeyVerifier delegate;
+    private final URL knownHostsResource;
+    private volatile boolean resourceLoaded;
     private final AtomicReference<Supplier<? extends Collection<HostEntryPair>>> keysSupplier
             = new AtomicReference<>(getKnownHostSupplier(null, getPath()));
     private ModifiedServerKeyAcceptor modKeyAcceptor;
@@ -135,6 +138,20 @@ public class KnownHostsServerKeyVerifier
     public KnownHostsServerKeyVerifier(ServerKeyVerifier delegate, Path file, LinkOption... options) {
         super(file, options);
         this.delegate = Objects.requireNonNull(delegate, "No delegate");
+        this.knownHostsResource = null;
+    }
+
+    /**
+     * Creates a verifier backed by a read-only known hosts resource. The resource is loaded on first use and is not
+     * monitored or updated. Accepted unknown or modified keys are not persisted.
+     *
+     * @param delegate verifier consulted for unknown host keys
+     * @param resource URL of the known hosts resource
+     */
+    public KnownHostsServerKeyVerifier(ServerKeyVerifier delegate, URL resource) {
+        super();
+        this.delegate = Objects.requireNonNull(delegate, "No delegate");
+        this.knownHostsResource = Objects.requireNonNull(resource, "No resource");
     }
 
     public ServerKeyVerifier getDelegateVerifier() {
@@ -160,7 +177,18 @@ public class KnownHostsServerKeyVerifier
     @Override
     public boolean verifyServerKey(ClientSession clientSession, SocketAddress remoteAddress, PublicKey serverKey) {
         try {
-            if (checkReloadRequired()) {
+            if (knownHostsResource != null) {
+                if (!resourceLoaded) {
+                    synchronized (updateLock) {
+                        if (!resourceLoaded) {
+                            List<HostEntryPair> keys = resolveKnownHosts(
+                                    clientSession, knownHostsResource, KnownHostEntry.readKnownHostEntries(knownHostsResource));
+                            keysSupplier.set(() -> keys);
+                            resourceLoaded = true;
+                        }
+                    }
+                }
+            } else if (checkReloadRequired()) {
                 Path file = getPath();
                 if (exists()) {
                     updateReloadAttributes();
@@ -174,6 +202,11 @@ public class KnownHostsServerKeyVerifier
                 }
             }
         } catch (Throwable t) {
+            if (knownHostsResource != null) {
+                warn("Failed ({}) to load known hosts resource {}: {}",
+                        t.getClass().getSimpleName(), knownHostsResource, t.getMessage(), t);
+                return false;
+            }
             return acceptIncompleteHostKeys(clientSession, remoteAddress, serverKey, t);
         }
 
@@ -214,6 +247,12 @@ public class KnownHostsServerKeyVerifier
         }
         updateReloadAttributes();
 
+        return resolveKnownHosts(session, file, entries);
+    }
+
+    private List<HostEntryPair> resolveKnownHosts(
+            ClientSession session, Object source, Collection<KnownHostEntry> entries) {
+
         if (GenericUtils.isEmpty(entries)) {
             return Collections.emptyList();
         }
@@ -228,7 +267,7 @@ public class KnownHostsServerKeyVerifier
                 }
             } catch (Throwable t) {
                 warn("reloadKnownHosts({}) failed ({}) to load key of {}: {}",
-                        file, t.getClass().getSimpleName(), entry, t.getMessage(), t);
+                        source, t.getClass().getSimpleName(), entry, t.getMessage(), t);
             }
         }
 
@@ -345,6 +384,9 @@ public class KnownHostsServerKeyVerifier
     protected void updateModifiedServerKey(
             ClientSession clientSession, SocketAddress remoteAddress, PublicKey serverKey, Collection<HostEntryPair> knownHosts,
             HostEntryPair match) {
+        if (knownHostsResource != null) {
+            return;
+        }
         Path file = getPath();
         try {
             updateModifiedServerKey(clientSession, remoteAddress, match, serverKey, file, knownHosts);
@@ -609,6 +651,9 @@ public class KnownHostsServerKeyVerifier
         }
 
         if (delegate.verifyServerKey(clientSession, remoteAddress, serverKey) && !(serverKey instanceof OpenSshCertificate)) {
+            if (knownHostsResource != null) {
+                return true;
+            }
             Path file = getPath();
             Collection<HostEntryPair> keys = keysSupplier.get().get();
             try {
