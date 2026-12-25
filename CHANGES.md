@@ -36,6 +36,7 @@
 
 ## Bug Fixes
 
+* [GH-409](https://github.com/apache/mina-sshd/issues/409) Fix uncaught exceptions about an already shut down executor when closing a NIO2 server or client.
 
 ## New Features
 

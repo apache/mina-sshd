@@ -22,6 +22,8 @@ import java.io.IOException;
 import java.net.SocketAddress;
 import java.nio.channels.AsynchronousChannelGroup;
 import java.nio.channels.AsynchronousSocketChannel;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.sshd.common.FactoryManager;
@@ -31,6 +33,7 @@ import org.apache.sshd.common.io.IoAcceptor;
 import org.apache.sshd.common.io.IoConnector;
 import org.apache.sshd.common.io.IoHandler;
 import org.apache.sshd.common.util.threads.CloseableExecutorService;
+import org.apache.sshd.common.util.threads.NoCloseExecutor;
 import org.apache.sshd.common.util.threads.ThreadUtils;
 
 /**
@@ -47,7 +50,7 @@ public class Nio2ServiceFactory extends AbstractIoServiceFactory {
         super(factoryManager,
               ThreadUtils.newFixedThreadPoolIf(service, factoryManager.toString() + "-nio2", getNioWorkers(factoryManager)));
         try {
-            group = AsynchronousChannelGroup.withThreadPool(ThreadUtils.noClose(getExecutorService()));
+            group = AsynchronousChannelGroup.withThreadPool(new ChannelGroupExecutor(getExecutorService()));
             resuming = ThreadUtils.newFixedThreadPoolIf(resumeTasks, factoryManager.toString() + "-nio2-resume",
                     getNioWorkers(factoryManager));
         } catch (IOException e) {
@@ -93,6 +96,36 @@ public class Nio2ServiceFactory extends AbstractIoServiceFactory {
             log.debug("Exception caught while closing channel group", e);
         } finally {
             super.doCloseImmediately();
+        }
+    }
+
+    /**
+     * Executor for the {@link AsynchronousChannelGroup} that silently discards tasks once it has been shut down.
+     * <p>
+     * The JDK may still try to invoke completion handlers for in-flight I/O events while the group is being shut down.
+     * If the executor throws an exception then, it is thrown in an internal thread of the JDK, where it cannot be
+     * caught and ends up in the uncaught exception handler.
+     * </p>
+     */
+    static class ChannelGroupExecutor extends NoCloseExecutor {
+
+        ChannelGroupExecutor(ExecutorService executor) {
+            super(executor);
+        }
+
+        @Override
+        public void execute(Runnable command) {
+            if (isShutdown()) {
+                return;
+            }
+            try {
+                executor.execute(command);
+            } catch (RejectedExecutionException | IllegalStateException e) {
+                // May have been shut down since the check above
+                if (!isShutdown()) {
+                    throw e;
+                }
+            }
         }
     }
 }
