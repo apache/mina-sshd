@@ -18,8 +18,12 @@
  */
 package org.apache.sshd.common.future;
 
+import java.io.InterruptedIOException;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.sshd.util.test.JUnitTestSupport;
 import org.junit.jupiter.api.MethodOrderer.MethodName;
@@ -29,7 +33,10 @@ import org.junit.jupiter.api.TestMethodOrder;
 import org.mockito.Mockito;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @author <a href="mailto:dev@mina.apache.org">Apache MINA SSHD Project</a>
@@ -39,6 +46,20 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 public class DefaultSshFutureTest extends JUnitTestSupport {
     public DefaultSshFutureTest() {
         super();
+    }
+
+    private static void awaitState(Thread thread, Thread.State expectedState, boolean requireNotInterrupted)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5L);
+        while (System.nanoTime() < deadline) {
+            if (thread.getState() == expectedState && (!requireNotInterrupted || !thread.isInterrupted())) {
+                return;
+            }
+            Thread.yield();
+        }
+        throw new AssertionError(
+                "Timed out waiting for thread state " + expectedState + " (actual=" + thread.getState()
+                                 + ", interrupted=" + thread.isInterrupted() + ")");
     }
 
     @Test
@@ -60,6 +81,167 @@ public class DefaultSshFutureTest extends JUnitTestSupport {
 
         future.awaitUninterruptibly();
         assertSame(expected, future.getValue(), "Mismatched signalled value");
+    }
+
+    @Test
+    @SuppressWarnings("rawtypes")
+    void awaitUninterruptiblyRestoresInterruptFlagOnTimeout() throws Exception {
+        DefaultSshFuture future = new DefaultSshFuture(getCurrentTestName(), null);
+        CountDownLatch started = new CountDownLatch(1);
+        AtomicBoolean sawInterruptFlag = new AtomicBoolean();
+        AtomicBoolean awaited = new AtomicBoolean(true);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+
+        Thread waiter = new Thread(() -> {
+            try {
+                started.countDown();
+                awaited.set(future.awaitUninterruptibly(500L));
+                sawInterruptFlag.set(Thread.interrupted());
+            } catch (Throwable t) {
+                failure.set(t);
+            }
+        });
+        waiter.setDaemon(true);
+        waiter.start();
+        assertTrue(started.await(5L, TimeUnit.SECONDS), "Waiter did not start");
+        awaitState(waiter, Thread.State.TIMED_WAITING, false);
+        waiter.interrupt();
+        waiter.join(5000L);
+
+        assertFalse(waiter.isAlive(), "Waiter thread did not finish");
+        if (failure.get() != null) {
+            throw new AssertionError("Unexpected failure in waiter", failure.get());
+        }
+        assertFalse(awaited.get(), "Uncompleted future should time out");
+        assertTrue(sawInterruptFlag.get(), "awaitUninterruptibly must restore the caller's interrupt flag on timeout");
+    }
+
+    @Test
+    @SuppressWarnings("rawtypes")
+    void awaitUninterruptiblyRestoresInterruptFlagOnCompletion() throws Exception {
+        DefaultSshFuture future = new DefaultSshFuture(getCurrentTestName(), null);
+        Object expected = new Object();
+        CountDownLatch started = new CountDownLatch(1);
+        AtomicBoolean sawInterruptFlag = new AtomicBoolean();
+        AtomicBoolean awaited = new AtomicBoolean();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+
+        Thread waiter = new Thread(() -> {
+            try {
+                started.countDown();
+                awaited.set(future.awaitUninterruptibly(5000L));
+                sawInterruptFlag.set(Thread.interrupted());
+            } catch (Throwable t) {
+                failure.set(t);
+            }
+        });
+        waiter.setDaemon(true);
+        waiter.start();
+        assertTrue(started.await(5L, TimeUnit.SECONDS), "Waiter did not start");
+        awaitState(waiter, Thread.State.TIMED_WAITING, false);
+        waiter.interrupt();
+        awaitState(waiter, Thread.State.TIMED_WAITING, true);
+        future.setValue(expected);
+        waiter.join(5000L);
+
+        assertFalse(waiter.isAlive(), "Waiter thread did not finish");
+        if (failure.get() != null) {
+            throw new AssertionError("Unexpected failure in waiter", failure.get());
+        }
+        assertTrue(awaited.get(), "Completed future should return true");
+        assertSame(expected, future.getValue(), "Mismatched signalled value");
+        assertTrue(sawInterruptFlag.get(), "awaitUninterruptibly must restore the caller's interrupt flag on completion");
+    }
+
+    @Test
+    @SuppressWarnings("rawtypes")
+    void awaitInterruptibleThrowsAndDoesNotRestoreFlag() throws Exception {
+        DefaultSshFuture future = new DefaultSshFuture(getCurrentTestName(), null);
+        CountDownLatch started = new CountDownLatch(1);
+        AtomicBoolean flagAfterException = new AtomicBoolean(true);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+
+        Thread waiter = new Thread(() -> {
+            try {
+                started.countDown();
+                assertThrows(InterruptedIOException.class, () -> future.await(5000L));
+                flagAfterException.set(Thread.interrupted());
+            } catch (Throwable t) {
+                failure.set(t);
+            }
+        });
+        waiter.setDaemon(true);
+        waiter.start();
+        assertTrue(started.await(5L, TimeUnit.SECONDS), "Waiter did not start");
+        awaitState(waiter, Thread.State.TIMED_WAITING, false);
+        waiter.interrupt();
+        waiter.join(5000L);
+
+        assertFalse(waiter.isAlive(), "Waiter thread did not finish");
+        if (failure.get() != null) {
+            throw new AssertionError("Unexpected failure in waiter", failure.get());
+        }
+        assertFalse(flagAfterException.get(), "Interruptible await should leave interrupt flag cleared after throwing");
+    }
+
+    @Test
+    @SuppressWarnings("rawtypes")
+    void awaitUninterruptiblyPreservesPreExistingInterruptFlag() {
+        DefaultSshFuture future = new DefaultSshFuture(getCurrentTestName(), null);
+        Thread.currentThread().interrupt();
+        try {
+            assertFalse(future.awaitUninterruptibly(100L), "Uncompleted future should still time out");
+            assertTrue(Thread.interrupted(), "Pre-existing interrupt flag must be preserved");
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    @SuppressWarnings({ "rawtypes", "unchecked" })
+    void awaitUninterruptiblyRestoresInterruptFlagAfterCancelOnTimeoutListener() throws Exception {
+        DefaultSshFuture future = new DefaultSshFuture(getCurrentTestName(), null) {
+            @Override
+            protected CancelFuture createCancellation() {
+                return new DefaultCancelFuture(getId());
+            }
+        };
+        AtomicBoolean listenerCalled = new AtomicBoolean();
+        AtomicBoolean listenerSawInterrupted = new AtomicBoolean(true);
+        future.addListener(f -> {
+            listenerCalled.set(true);
+            listenerSawInterrupted.set(Thread.currentThread().isInterrupted());
+        });
+
+        CountDownLatch started = new CountDownLatch(1);
+        AtomicBoolean sawInterruptFlag = new AtomicBoolean();
+        AtomicBoolean awaited = new AtomicBoolean(true);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+
+        Thread waiter = new Thread(() -> {
+            try {
+                started.countDown();
+                awaited.set(future.awaitUninterruptibly(500L, CancelOption.CANCEL_ON_TIMEOUT));
+                sawInterruptFlag.set(Thread.interrupted());
+            } catch (Throwable t) {
+                failure.set(t);
+            }
+        });
+        waiter.setDaemon(true);
+        waiter.start();
+        assertTrue(started.await(5L, TimeUnit.SECONDS), "Waiter did not start");
+        awaitState(waiter, Thread.State.TIMED_WAITING, false);
+        waiter.interrupt();
+        waiter.join(5000L);
+
+        assertFalse(waiter.isAlive(), "Waiter thread did not finish");
+        if (failure.get() != null) {
+            throw new AssertionError("Unexpected failure in waiter", failure.get());
+        }
+        assertFalse(awaited.get(), "Timed-out future should return false");
+        assertTrue(listenerCalled.get(), "CANCEL_ON_TIMEOUT listener should be notified");
+        assertFalse(listenerSawInterrupted.get(), "Listener should run before interrupt flag is restored");
+        assertTrue(sawInterruptFlag.get(), "Caller interrupt flag must be restored after listener notification");
     }
 
     @Test

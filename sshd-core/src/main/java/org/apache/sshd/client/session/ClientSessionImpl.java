@@ -251,59 +251,67 @@ public class ClientSessionImpl extends AbstractClientSession {
         /*
          * NOTE: we need to use the futureLock since some of the events depend on auth/kex/close future(s)
          */
-        synchronized (futureLock) {
-            long remWait = timeout;
-            for (Set<ClientSessionEvent> cond = EnumSet.noneOf(ClientSessionEvent.class);; cond.clear()) {
-                updateCurrentSessionState(cond);
+        boolean interrupted = false;
+        try {
+            synchronized (futureLock) {
+                long remWait = timeout;
+                for (Set<ClientSessionEvent> cond = EnumSet.noneOf(ClientSessionEvent.class);; cond.clear()) {
+                    updateCurrentSessionState(cond);
 
-                boolean nothingInCommon = Collections.disjoint(cond, mask);
-                if (!nothingInCommon) {
-                    if (traceEnabled) {
-                        log.trace("waitFor({}) call return mask={}, cond={}", this, mask, cond);
-                    }
-                    return cond;
-                }
-
-                if (timeout > 0L) {
-                    long now = System.currentTimeMillis();
-                    long usedTime = now - startTime;
-                    remWait = timeout - usedTime;
-                    if ((usedTime >= timeout) || (remWait <= 0L)) {
+                    boolean nothingInCommon = Collections.disjoint(cond, mask);
+                    if (!nothingInCommon) {
                         if (traceEnabled) {
-                            log.trace("waitFor({}) call timeout {}/{} for mask={}: {}",
-                                    this, usedTime, timeout, mask, cond);
+                            log.trace("waitFor({}) call return mask={}, cond={}", this, mask, cond);
                         }
-                        cond.add(ClientSessionEvent.TIMEOUT);
                         return cond;
                     }
-                }
 
-                if (traceEnabled) {
-                    log.trace("waitFor({}) Waiting {} millis for lock on mask={}, cond={}",
-                            this, timeout, mask, cond);
-                }
-
-                long nanoStart = System.nanoTime();
-                try {
                     if (timeout > 0L) {
-                        futureLock.wait(remWait);
-                    } else {
-                        futureLock.wait();
+                        long now = System.currentTimeMillis();
+                        long usedTime = now - startTime;
+                        remWait = timeout - usedTime;
+                        if ((usedTime >= timeout) || (remWait <= 0L)) {
+                            if (traceEnabled) {
+                                log.trace("waitFor({}) call timeout {}/{} for mask={}: {}",
+                                        this, usedTime, timeout, mask, cond);
+                            }
+                            cond.add(ClientSessionEvent.TIMEOUT);
+                            return cond;
+                        }
                     }
 
-                    long nanoEnd = System.nanoTime();
-                    long nanoDuration = nanoEnd - nanoStart;
                     if (traceEnabled) {
-                        log.trace("waitFor({}) Lock notified after {} nanos", this, nanoDuration);
+                        log.trace("waitFor({}) Waiting {} millis for lock on mask={}, cond={}",
+                                this, timeout, mask, cond);
                     }
-                } catch (InterruptedException e) {
-                    long nanoEnd = System.nanoTime();
-                    long nanoDuration = nanoEnd - nanoStart;
-                    if (traceEnabled) {
-                        log.trace("waitFor({}) mask={} - ignoring interrupted exception after {} nanos", this, mask,
-                                nanoDuration);
+
+                    long nanoStart = System.nanoTime();
+                    try {
+                        if (timeout > 0L) {
+                            futureLock.wait(remWait);
+                        } else {
+                            futureLock.wait();
+                        }
+
+                        long nanoEnd = System.nanoTime();
+                        long nanoDuration = nanoEnd - nanoStart;
+                        if (traceEnabled) {
+                            log.trace("waitFor({}) Lock notified after {} nanos", this, nanoDuration);
+                        }
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                        long nanoEnd = System.nanoTime();
+                        long nanoDuration = nanoEnd - nanoStart;
+                        if (traceEnabled) {
+                            log.trace("waitFor({}) mask={} - ignoring interrupted exception after {} nanos", this, mask,
+                                    nanoDuration);
+                        }
                     }
                 }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
             }
         }
     }
