@@ -21,6 +21,7 @@ package org.apache.sshd.sftp.common;
 
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.Locale;
 import java.util.Set;
 
 import org.apache.sshd.common.NamedResource;
@@ -49,7 +50,7 @@ public enum SftpUniversalOwnerAndGroup implements NamedResource {
     private final String name;
 
     SftpUniversalOwnerAndGroup() {
-        name = name().toUpperCase() + "@";
+        name = name().toUpperCase(Locale.ROOT) + "@";
     }
 
     @Override
