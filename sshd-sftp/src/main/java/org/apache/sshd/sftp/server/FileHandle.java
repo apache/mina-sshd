@@ -246,12 +246,14 @@ public class FileHandle extends Handle {
         SeekableByteChannel channel = getFileChannel();
         long size = (length == 0L) ? channel.size() - offset : length;
         FileLock lock = null;
-        for (Iterator<FileLock> iterator = locks.iterator(); iterator.hasNext();) {
-            FileLock l = iterator.next();
-            if ((l.position() == offset) && (l.size() == size)) {
-                iterator.remove();
-                lock = l;
-                break;
+        synchronized (locks) {
+            for (Iterator<FileLock> iterator = locks.iterator(); iterator.hasNext();) {
+                FileLock l = iterator.next();
+                if ((l.position() == offset) && (l.size() == size)) {
+                    iterator.remove();
+                    lock = l;
+                    break;
+                }
             }
         }
         if (lock == null) {

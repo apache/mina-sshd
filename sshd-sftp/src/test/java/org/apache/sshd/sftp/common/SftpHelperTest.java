@@ -19,6 +19,9 @@
 
 package org.apache.sshd.sftp.common;
 
+import org.apache.sshd.common.util.buffer.Buffer;
+import org.apache.sshd.common.util.buffer.BufferException;
+import org.apache.sshd.common.util.buffer.ByteArrayBuffer;
 import org.apache.sshd.sftp.client.SftpClient.Attributes;
 import org.apache.sshd.util.test.JUnitTestSupport;
 import org.junit.jupiter.api.MethodOrderer.MethodName;
@@ -27,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * @author <a href="mailto:dev@mina.apache.org">Apache MINA SSHD Project</a>
@@ -162,5 +166,17 @@ public class SftpHelperTest extends JUnitTestSupport {
         attrs = SftpHelper.complete(attrs, "Qrw-rw-rw-   1     root     root     1944 Apr 24 14:58 demo.csv");
         assertEquals(SftpConstants.SSH_FILEXFER_TYPE_UNKNOWN, attrs.getType());
         assertEquals(0x1B6, attrs.getPermissions());
+    }
+
+    @Test
+    void readACLsRejectsTruncatedBuffer() {
+        byte[] backing = new byte[64];
+        Buffer buffer = new ByteArrayBuffer(backing, 0, 0);
+        buffer.putInt(24);
+        buffer.putInt(0);
+        assertEquals(8, buffer.wpos(), "Expected 8 bytes written");
+
+        assertThrows(BufferException.class, () -> SftpHelper.readACLs(buffer, SftpConstants.SFTP_V4),
+                "readACLs should reject ACL length exceeding available buffer bytes");
     }
 }

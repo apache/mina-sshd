@@ -1010,13 +1010,10 @@ public abstract class AbstractSftpSubsystemHelper
         long hashed = 0;
         while (effectiveLength > 0L) {
             int remainLen = (int) Math.min(digestBuf.length, effectiveLength);
-            ByteBuffer bb = fullBuffer;
-            if (remainLen < digestBuf.length) {
-                bb = ByteBuffer.wrap(digestBuf, 0, remainLen);
-            }
-            bb.clear(); // prepare for next read
+            fullBuffer.clear(); // prepare for next read
+            fullBuffer.limit(remainLen);
 
-            int readLen = channel.read(bb);
+            int readLen = channel.read(fullBuffer);
             if (readLen < 0) {
                 break;
             }
@@ -1133,14 +1130,11 @@ public abstract class AbstractSftpSubsystemHelper
 
             if (hashMatches) {
                 while (effectiveLength > 0L) {
-                    int remainLen = Math.min(digestBuf.length, (int) effectiveLength);
-                    ByteBuffer bb = wb;
-                    if (remainLen < digestBuf.length) {
-                        bb = ByteBuffer.wrap(digestBuf, 0, remainLen);
-                    }
-                    bb.clear(); // prepare for next read
+                    int remainLen = (int) Math.min(digestBuf.length, effectiveLength);
+                    wb.clear(); // prepare for next read
+                    wb.limit(remainLen);
 
-                    int readLen = channel.read(bb);
+                    int readLen = channel.read(wb);
                     if (readLen < 0) {
                         break; // user may have specified more than we have available
                     }

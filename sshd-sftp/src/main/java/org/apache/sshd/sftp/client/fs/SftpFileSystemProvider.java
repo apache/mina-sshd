@@ -486,7 +486,7 @@ public class SftpFileSystemProvider extends FileSystemProvider {
             String value = p.substring(pos + 1);
             if (NumberUtils.isIntegerNumber(value)) {
                 map.put(key, Long.valueOf(value));
-            } else if ("true".equals(value) || "false".equals("value")) {
+            } else if ("true".equals(value) || "false".equals(value)) {
                 map.put(key, Boolean.valueOf(value));
             } else {
                 map.put(key, value);
