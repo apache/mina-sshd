@@ -61,6 +61,12 @@ public class ModifiableFileWatcher extends AbstractLoggingBean {
     private final Path file;
     private final AtomicReference<FileSnapshot> metadata = new AtomicReference<>();
 
+    /** Creates a watcher without a filesystem path, for subclasses using a read-only resource. */
+    protected ModifiableFileWatcher() {
+        this.file = null;
+        this.options = IoUtils.EMPTY_LINK_OPTIONS;
+    }
+
     public ModifiableFileWatcher(Path file) {
         this(file, IoUtils.getLinkOptions(true));
     }
@@ -72,14 +78,14 @@ public class ModifiableFileWatcher extends AbstractLoggingBean {
     }
 
     /**
-     * @return The watched {@link Path}
+     * @return The watched {@link Path}, or {@code null} if no path is configured
      */
     public final Path getPath() {
         return file;
     }
 
     public final boolean exists() throws IOException {
-        return Files.exists(getPath(), options);
+        return getPath() != null && Files.exists(getPath(), options);
     }
 
     public final long size() throws IOException {
@@ -104,6 +110,9 @@ public class ModifiableFileWatcher extends AbstractLoggingBean {
      * @throws IOException If failed to query file data
      */
     public boolean checkReloadRequired() throws IOException {
+        if (file == null) {
+            return false;
+        }
         FileSnapshot old = metadata.get();
         if (old == null) {
             metadata.set(FileSnapshot.save(file, options));
@@ -143,6 +152,9 @@ public class ModifiableFileWatcher extends AbstractLoggingBean {
     }
 
     public PathResource toPathResource(OpenOption... options) {
+        if (getPath() == null) {
+            throw new IllegalStateException("No path to watch");
+        }
         return new PathResource(getPath(), options);
     }
 
