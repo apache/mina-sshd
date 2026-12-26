@@ -77,7 +77,7 @@ public class RootedDirectoryStream implements DirectoryStream<Path> {
         @Override
         public boolean accept(Path entry) throws IOException {
             Path e = entry;
-            if (fs.getRootFileSystem() != e.getFileSystem()) {
+            if (!fs.getRootFileSystem().equals(e.getFileSystem())) {
                 throw new ProviderMismatchException("DirectoryStream returns items from another filesystem.");
             }
             return delegate.accept(fs.provider().root(fs, e));

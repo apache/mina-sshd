@@ -686,7 +686,7 @@ public class RootedFileSystemProvider extends FileSystemProvider {
 
     // TODO: return type should be RootedPath
     protected Path root(RootedFileSystem rfs, Path nat) {
-        if (rfs.getRootFileSystem() != nat.getFileSystem()) {
+        if (!rfs.getRootFileSystem().equals(nat.getFileSystem())) {
             // Don't reveal the base path in the exception message.
             throw new ProviderMismatchException("base path not from base filesystem");
         }

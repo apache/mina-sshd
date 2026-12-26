@@ -36,6 +36,7 @@
 
 ## Bug Fixes
 
+* Fix listing directories through a `RootedFileSystem` on Android with NIO desugaring, where `Path.getFileSystem()` returns a new but equal object on each call.
 
 ## New Features
 
