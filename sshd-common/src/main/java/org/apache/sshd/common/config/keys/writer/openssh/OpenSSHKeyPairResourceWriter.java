@@ -147,15 +147,18 @@ public class OpenSSHKeyPairResourceWriter implements KeyPairResourceWriter<OpenS
 
     public static byte[] encodePrivateKey(KeyPair key, String keyType, int blockSize, String comment)
             throws IOException, GeneralSecurityException {
+        @SuppressWarnings("unchecked") // Problem with generics
+        PrivateKeyEntryDecoder<PublicKey, PrivateKey> encoder
+                = (PrivateKeyEntryDecoder<PublicKey, PrivateKey>) OpenSSHKeyPairResourceParser
+                        .getPrivateKeyEntryDecoder(keyType);
+        if (encoder == null) {
+            throw new GeneralSecurityException("Unknown key type: " + keyType);
+        }
         try (SecureByteArrayOutputStream out = new SecureByteArrayOutputStream()) {
             int check = JceRandom.getGlobalInstance().nextInt();
             KeyEntryResolver.encodeInt(out, check);
             KeyEntryResolver.encodeInt(out, check);
             KeyEntryResolver.encodeString(out, keyType);
-            @SuppressWarnings("unchecked") // Problem with generics
-            PrivateKeyEntryDecoder<PublicKey, PrivateKey> encoder
-                    = (PrivateKeyEntryDecoder<PublicKey, PrivateKey>) OpenSSHKeyPairResourceParser
-                            .getPrivateKeyEntryDecoder(keyType);
             if (encoder.encodePrivateKey(out, key.getPrivate(), key.getPublic()) == null) {
                 throw new GeneralSecurityException("Cannot encode key of type " + keyType);
             }

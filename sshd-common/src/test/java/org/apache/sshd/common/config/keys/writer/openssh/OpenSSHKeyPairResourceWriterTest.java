@@ -51,6 +51,7 @@ import org.apache.sshd.common.util.security.SecurityUtils;
 import org.apache.sshd.util.test.JUnitTestSupport;
 import org.junit.jupiter.api.MethodOrderer.MethodName;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -445,6 +446,26 @@ public class OpenSSHKeyPairResourceWriterTest extends JUnitTestSupport {
             OpenSSHKeyPairResourceWriter.INSTANCE.writePublicKey(testKey, "", out);
         }
         checkPublicKey(tmp, null);
+    }
+
+    @Test
+    public void encodePrivateKeyUnknownKeyType() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        KeyPair keyPair = generator.generateKeyPair();
+
+        byte[] encoded = OpenSSHKeyPairResourceWriter.encodePrivateKey(keyPair, KeyUtils.getKeyType(keyPair), 0, "test");
+        assertTrue(encoded.length > 0, "Expected non-empty encoded RSA private key");
+
+        GeneralSecurityException unknown = assertThrows(GeneralSecurityException.class,
+                () -> OpenSSHKeyPairResourceWriter.encodePrivateKey(keyPair, "unknown-key-type", 0, ""));
+        assertTrue(unknown.getMessage().contains("unknown-key-type"),
+                "Unexpected exception message: " + unknown.getMessage());
+
+        assertThrows(GeneralSecurityException.class,
+                () -> OpenSSHKeyPairResourceWriter.encodePrivateKey(keyPair, "", 0, ""));
+        assertThrows(GeneralSecurityException.class,
+                () -> OpenSSHKeyPairResourceWriter.encodePrivateKey(keyPair, null, 0, ""));
     }
 
     private Path getTemporaryOutputFile(String suffix) throws IOException {
