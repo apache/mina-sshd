@@ -56,6 +56,7 @@ import java.util.stream.Collectors;
 import com.jcraft.jsch.JSch;
 import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.Session;
+import com.sun.net.httpserver.HttpServer;
 import org.apache.mina.core.buffer.IoBuffer;
 import org.apache.mina.core.service.IoAcceptor;
 import org.apache.mina.core.service.IoHandlerAdapter;
@@ -863,6 +864,18 @@ class PortForwardingTest extends BaseTestSupport {
         log.info("{} - test on addresses={}", getCurrentTestName(), allAddresses);
 
         Assumptions.assumeTrue(allAddresses.size() > 1, "Test makes only sense with at least 2 IP addresses");
+        // Forward to a local HTTP server, so that the test does not need internet access
+        HttpServer httpServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        httpServer.createContext("/", exchange -> {
+            byte[] body = "OK".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        httpServer.start();
+        String targetHost = httpServer.getAddress().getHostString();
+        int targetPort = httpServer.getAddress().getPort();
         // Create multiple local forwardings on the same port, but different network interfaces
         try (ClientSession session = createNativeSession(null)) {
             List<ExplicitPortForwardingTracker> trackers = new ArrayList<>();
@@ -871,7 +884,7 @@ class PortForwardingTest extends BaseTestSupport {
                 for (String host : allAddresses) {
                     ExplicitPortForwardingTracker tracker = session.createLocalPortForwardingTracker(
                             new SshdSocketAddress(host, port),
-                            new SshdSocketAddress("test.javastack.org", 80));
+                            new SshdSocketAddress(targetHost, targetPort));
                     SshdSocketAddress boundAddress = tracker.getBoundAddress();
                     if (port == 0) {
                         port = boundAddress.getPort();
@@ -881,12 +894,14 @@ class PortForwardingTest extends BaseTestSupport {
                     }
                     log.info("{} - test for binding={}", getCurrentTestName(), boundAddress);
                     testRemoteURL(new Proxy(Proxy.Type.HTTP, boundAddress.toInetSocketAddress()),
-                            "http://test.javastack.org/");
+                            "http://" + targetHost + ":" + targetPort + "/");
                     trackers.add(tracker);
                 }
             } finally {
                 IoUtils.closeQuietly(trackers);
             }
+        } finally {
+            httpServer.stop(0);
         }
     }
 
