@@ -36,6 +36,7 @@
 
 ## Bug Fixes
 
+* [GH-976](https://github.com/apache/mina-sshd/issues/976) SFTP client: do not close the session when the reply to an interrupted request arrives.
 
 ## New Features
 

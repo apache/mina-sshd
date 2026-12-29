@@ -273,11 +273,33 @@ public class DefaultSftpClient extends AbstractSftpClient {
             throw new IOException("SFTP: received a reply " + SftpConstants.getCommandMessageName(type) //
                                   + " of length " + length + " for a request never sent; id = " + id);
         }
-        if (request.isDone()) {
+        if (request.complete(buffer)) {
+            return;
+        }
+        if (!request.isCancelled()) {
             throw new IOException("SFTP: received a duplicate reply " + SftpConstants.getCommandMessageName(type)
                                   + " of length " + length + " for request  id = " + id);
         }
-        request.complete(buffer);
+        // The caller does not wait for this reply anymore
+        messages.remove(id, request);
+        if (log.isDebugEnabled()) {
+            log.debug("process({}) id={}: ignoring late reply {}", getClientChannel(), id,
+                    SftpConstants.getCommandMessageName(type));
+        }
+    }
+
+    /**
+     * Gives up waiting for the reply to a request. The request remains known until the reply arrives, so that the late
+     * reply is not mistaken for an unsolicited one.
+     *
+     * @param id The request identifier
+     */
+    private void abandon(int id) {
+        CompletableFuture<Buffer> reply = messages.get(id);
+        if (reply != null && !reply.cancel(false)) {
+            // The reply arrived in the meantime
+            messages.remove(id, reply);
+        }
     }
 
     @Override
@@ -286,6 +308,10 @@ public class DefaultSftpClient extends AbstractSftpClient {
         try {
             msg.waitUntilSent();
             return msg.getId();
+        } catch (IOException | RuntimeException e) {
+            // The caller does not get the id, but the request may still be sent and answered
+            abandon(msg.getId());
+            throw e;
         } finally {
             lastMessage.compareAndSet(msg, null);
         }
@@ -354,6 +380,7 @@ public class DefaultSftpClient extends AbstractSftpClient {
         }
         Buffer result = receive(id, idleTimeout);
         if (result == null) {
+            abandon(id);
             throw new SshException("Timeout expired while waiting for id=" + id);
         }
         return result;
@@ -369,7 +396,7 @@ public class DefaultSftpClient extends AbstractSftpClient {
         if (!GenericUtils.isPositive(idleTimeout)) {
             // Immediate check
             CompletableFuture<Buffer> reply = messages.get(id);
-            if (reply != null && reply.isDone()) {
+            if (reply != null && reply.isDone() && !reply.isCancelled()) {
                 messages.remove(id);
                 try {
                     return reply.getNow(null);
@@ -391,18 +418,19 @@ public class DefaultSftpClient extends AbstractSftpClient {
             if (reply == null) {
                 return null;
             }
-            try {
-                return reply.get(idleTimeout.toNanos(), TimeUnit.NANOSECONDS);
-            } finally {
-                messages.remove(id);
-            }
+            Buffer result = reply.get(idleTimeout.toNanos(), TimeUnit.NANOSECONDS);
+            messages.remove(id);
+            return result;
         } catch (CancellationException | TimeoutException e) {
+            // Keep the request: its reply may still arrive, and after a timeout the caller may ask for it again.
             return null;
         } catch (ExecutionException e) {
+            messages.remove(id);
             // Future was completed exceptionally. Should not occur.
             Throwable t = e.getCause();
             throw new IOException("Reply for request was terminated exceptionally", t);
         } catch (InterruptedException e) {
+            abandon(id);
             IOException e0 = new InterruptedIOException("Interrupted while waiting for messages");
             e0.initCause(e);
             throw e0;
