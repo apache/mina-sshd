@@ -86,7 +86,6 @@ public class ServerUserAuthService extends AbstractCloseable implements Service,
     private int nbAuthRequests;
 
     public ServerUserAuthService(Session s) throws IOException {
-        boolean debugEnabled = log.isDebugEnabled();
         serverSession = ValidateUtils.checkInstanceOf(
                 s, ServerSession.class, "Server side service used on client side: %s", s);
         if (s.isAuthenticated()) {
@@ -99,12 +98,29 @@ public class ServerUserAuthService extends AbstractCloseable implements Service,
         List<UserAuthFactory> factories = ValidateUtils.checkNotNullAndNotEmpty(
                 serverSession.getUserAuthFactories(), "No user auth factories for %s", s);
         userAuthFactories = new ArrayList<>(factories);
-        // Get authentication methods
-        authMethods = new ArrayList<>();
 
-        String mths = CoreModuleProperties.AUTH_METHODS.getOrNull(this);
+        s.resetAuthTimeout();
+    }
+
+    /**
+     * Computes and sets {@link #authMethods} only once per instance.
+     *
+     * @param  s            current server session
+     * @param  username     client-provided account identifier attempting to authenticate
+     * @throws SshException
+     */
+    private void computeAuthenticationMethodsOnce(Session s, String username) throws SshException {
+        if (null != authMethods) {
+            return;
+        }
+        boolean debugEnabled = log.isDebugEnabled();
+        authMethods = new ArrayList<>();
+        String mths = getUserAuthenticationMethods(username);
         if (GenericUtils.isEmpty(mths)) {
-            for (UserAuthFactory uaf : factories) {
+            mths = CoreModuleProperties.AUTH_METHODS.getOrNull(this);
+        }
+        if (GenericUtils.isEmpty(mths)) {
+            for (UserAuthFactory uaf : userAuthFactories) {
                 authMethods.add(new ArrayList<>(Collections.singletonList(uaf.getName())));
             }
         } else {
@@ -129,8 +145,20 @@ public class ServerUserAuthService extends AbstractCloseable implements Service,
             log.debug("ServerUserAuthService({}) authorized authentication methods: {}",
                     s, NamedResource.getNames(userAuthFactories));
         }
+    }
 
-        s.resetAuthTimeout();
+    /**
+     * Supports varying authentication methods on an individual user basis.
+     * <p>
+     * Returning empty string or {@code null} will use the server's configured or default behavior. Otherwise, the
+     * return value must be a valid value for {@link CoreModuleProperties#AUTH_METHODS} and must only use methods where
+     * the server has been configured with a corresponding authenticator.
+     *
+     * @param  username client-provided account identifier attempting to authenticate
+     * @return          authentication method specification, or {@code null} or {@code ""} for the default
+     */
+    protected String getUserAuthenticationMethods(String username) {
+        return null;
     }
 
     public WelcomeBannerPhase getWelcomePhase() {
@@ -316,6 +344,7 @@ public class ServerUserAuthService extends AbstractCloseable implements Service,
             return false;
         }
 
+        computeAuthenticationMethodsOnce(session, username);
         if (!authMethods.stream().filter(GenericUtils::isNotEmpty).map(l -> l.get(0)).anyMatch(method::equals)) {
             if (!UserAuthNoneFactory.NAME.equals(method)) {
                 log.warn("handleUserAuthRequestMessage({}) client sent method={} not in methods that can proceed {}", session,
